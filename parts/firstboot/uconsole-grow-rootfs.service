@@ -1,0 +1,14 @@
+[Unit]
+# DS3 §4 unit 1. Before sysinit.target, because every later unit writes logs onto a filesystem that
+# must already be full size.
+Description=Grow the uConsole R-01 root partition to fill the card
+DefaultDependencies=no
+After=systemd-udev-trigger.service systemd-udevd.service
+Before=sysinit.target
+ConditionPathExists=!/root/.rootfs-grown
+ConditionPathIsReadWrite=/
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/uconsole-r01/uconsole-grow-rootfs

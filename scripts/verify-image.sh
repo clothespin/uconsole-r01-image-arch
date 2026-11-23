@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# verify-image — re-read a built image off the file and check it against the contract.
+#
+#   scripts/verify-image.sh [--image PATH] [options]
+#
+# This is the only thing that turns "make-image.sh printed some lines" into evidence: every row
+# reads the .img (its MBR, the raw boot region, the mounted p3/p4) and compares what it finds
+# against parts/layout.sh, parts/inputs.sh, parts/units.sh, parts/cmdline, the kernel package and
+# the overlay's files.sha256. Rows print PASS/FAIL/SKIP with the value they judged, in the same
+# shape as the contract's selftest (§5), so a green run can be re-read rather than believed.
+#
+# exit 0 only when FAIL=0. SKIP is a row that this image cannot answer (no base rootfs, no
+# hardware) and never fails a run; that is the contract's own rule, not a convenience.
+#
+# options mirror make-image.sh: --kernel-pkg --overlay-repo --bootloader --no-bootloader
+# --dtb-variant --scratch. Reads the image read-only; needs root for losetup/mount/dumpe2fs.
+set -uo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=../parts/layout.sh
+. "$repo/parts/layout.sh"
+# shellcheck source=../parts/inputs.sh
+. "$repo/parts/inputs.sh"
+# shellcheck source=../parts/units.sh
+. "$repo/parts/units.sh"
+
+die() { echo "verify-image: FATAL: $*" >&2; exit 2; }
+rows_pass=0 rows_fail=0 rows_skip=0
+row() { # <PASS|FAIL|SKIP> <name> <evidence>
+	local status=$1 name=$2
+	shift 2
+	printf '%-4s %-16s %s\n' "$status" "$name" "$*"
+	case $status in
+		PASS) rows_pass=$((rows_pass + 1)) ;;
+		FAIL) rows_fail=$((rows_fail + 1)) ;;
+		SKIP) rows_skip=$((rows_skip + 1)) ;;
+	esac
+}
+check() { # <name> <expected> <actual> [context] — one PASS/FAIL from one comparison
+	if [ "$2" = "$3" ]; then row PASS "$1" "$3"; else row FAIL "$1" "expected $2, found $3${4:+ ($4)}"; fi
+}
+
+kernel_pkg=$(input_default_kernel_pkg)
+overlay_repo=$(input_default_overlay_repo)
+bootloader_mode=embed
+dtb_variant=board
+img=""
+scratch=${UC_R01_SCRATCH:-$HOME/projects/.scratch/r4a}
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--image) img=${2:?--image needs a path}; shift 2 ;;
+		--kernel-pkg) kernel_pkg=${2:?}; shift 2 ;;
+		--overlay-repo) overlay_repo=${2:?}; shift 2 ;;
+		--bootloader) bootloader_mode=embed; shift 2 ;;
+		--no-bootloader) bootloader_mode=zero; shift ;;
+		--dtb-variant) dtb_variant=${2:?}; shift 2 ;;
+		--scratch) scratch=${2:?}; shift 2 ;;
+		-h|--help) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		*) die "unknown option $1" ;;
+	esac
+done
+case "$dtb_variant" in board) dtb_src=sun20i-d1-clockworkpi-uconsole.dtb ;; bt) dtb_src=sun20i-d1-clockworkpi-uconsole-bt.dtb ;; *) die "--dtb-variant must be board or bt" ;; esac
+[ -n "$img" ] || img=$(find "$repo/out" -maxdepth 1 -name 'uconsole-r01-arch-*.img' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)
+[ -n "$img" ] && [ -f "$img" ] || die "no image to verify (--image PATH, or build one first)"
+[ -f "$kernel_pkg" ] || die "kernel package not found: $kernel_pkg"
+[ -d "$overlay_repo" ] || die "overlay repo not found: $overlay_repo"
+if [ "$(id -u)" = 0 ]; then SUDO=""; else SUDO=${SUDO:-sudo -n}; fi
+$SUDO true 2>/dev/null || die "needs root for losetup/mount/dumpe2fs and 'sudo -n' is not available"
+
+mkdir -p "$scratch"
+WORK=$(mktemp -d "$scratch/verify-$(date +%Y%m%d-%H%M%S)-XXXX")
+L=""
+cleanup() {
+	for m in p4 p3; do $SUDO umount "$WORK/mnt/$m" 2>/dev/null || true; done
+	[ -n "$L" ] && $SUDO losetup -d "$L" 2>/dev/null
+	rm -rf "$WORK"
+}
+trap cleanup EXIT
+mkdir -p "$WORK/mnt/p2" "$WORK/mnt/p3" "$WORK/mnt/p4"
+
+img_bytes=$(stat -c %s "$img")
+img_sha=$(sha256sum "$img" | cut -d' ' -f1)
+echo "image   $img"
+echo "        $img_bytes bytes, sha256 $img_sha"
+echo
+
+# --- evidence already on the host -----------------------------------------------------------------
+[ -f "$overlay_repo/files.sha256" ] || die "no files.sha256 in $overlay_repo"
+overlay_manifest_sha=$(sha256sum "$overlay_repo/files.sha256" | cut -d' ' -f1)
+check overlay-manifest-pin "$INPUT_OVERLAY_MANIFEST_SHA256" "$overlay_manifest_sha" "$overlay_repo/files.sha256"
+pkg_sha=$(sha256sum "$kernel_pkg" | cut -d' ' -f1)
+check kernel-package-pin "$INPUT_KERNEL_PKG_SHA256" "$pkg_sha" "$(basename "$kernel_pkg")"
+
+# --- 1. partition table ------------------------------------------------------------------------
+expected=$(layout_expected "$img_bytes")
+actual=$(layout_actual "$img")
+if [ "$expected" = "$actual" ]; then
+	row PASS layout "$(printf '%s\n' "$actual" | grep -c .) slots == parts/layout.sh: $(printf '%s' "$actual" | tr '\n' ';' | sed 's/; */; /g;s/; $//')"
+else
+	row FAIL layout "expected [$(printf '%s' "$expected" | tr '\n' ';')] found [$(printf '%s' "$actual" | tr '\n' ';')]"
+fi
+diskid=$(sfdisk -d "$img" 2>/dev/null | sed -n 's/^label-id: //p')
+check disk-id "$LAYOUT_DISK_ID" "${diskid:-none}" "stable PARTUUID prefix"
+raw1=$(dd if="$img" bs=1 skip=446 count=16 status=none | tr -d '\0' | wc -c)
+check slot-1-empty 0 "$raw1" "p1 must not exist (raw 0..8191 is protected)"
+
+# --- 2. raw boot region ------------------------------------------------------------------------
+start=$(( LAYOUT_BOOTLOADER_OFFSET / 512 ))
+boot_sha=$(dd if="$img" bs=512 skip="$start" count=$(( INPUT_BOOTLOADER_LEN / 512 )) status=none \
+	| sha256sum | cut -d' ' -f1)
+if [ "$bootloader_mode" = embed ]; then
+	check boot-region "$INPUT_BOOTLOADER_SHA256" "$boot_sha" "bytes $LAYOUT_BOOTLOADER_OFFSET..+$INPUT_BOOTLOADER_LEN"
+	magic=$(dd if="$img" bs=1 skip=$(( LAYOUT_BOOTLOADER_OFFSET + 4 )) count=8 status=none)
+	check boot-region-magic "eGON.BT0" "$magic"
+else
+	nonempty=$(dd if="$img" bs=512 skip="$start" count=$(( INPUT_BOOTLOADER_LEN / 512 )) status=none | tr -d '\0' | wc -c)
+	if [ "$nonempty" = 0 ]; then
+		row PASS boot-region "zero-filled $LAYOUT_BOOTLOADER_OFFSET..32MiB, as DS3 §1's published form requires"
+	else
+		row FAIL boot-region "$nonempty non-zero bytes in a region that must be empty"
+	fi
+fi
+
+# --- 3. mount p3/p4 read-only -------------------------------------------------------------------
+L=$($SUDO losetup -P -f --show "$img") || die "cannot attach $img"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "${L}p4" ] && break; sleep 0.2; done
+[ -e "${L}p4" ] || die "the loop device did not expose its partitions"
+$SUDO mount -o ro "${L}p3" "$WORK/mnt/p3" || die "cannot mount p3 read-only"
+$SUDO mount -o ro "${L}p4" "$WORK/mnt/p4" || die "cannot mount p4 read-only"
+p3=$WORK/mnt/p3 p4=$WORK/mnt/p4
+
+# --- 4. ext4 feature sets (DS3 §1: a feature the vendor loader cannot read fails the build) ----
+for p in 3 4; do
+	feat=$($SUDO dumpe2fs -h "${L}p$p" 2>/dev/null | sed -n 's/^Filesystem features: *//p')
+	bad=""
+	for f in orphan_file metadata_csum_seed bigtime encrypt casefold verity project quota bigalloc inline_data ea_inode sparse_super2; do
+		case " $feat " in *" $f "*) bad="$bad $f" ;; esac
+	done
+	if [ -z "$bad" ]; then row PASS "ext4-p$p" "no loader-incompatible feature (has_journal,64bit,metadata_csum,^orphan_file)"
+	else row FAIL "ext4-p$p" "incompatible feature(s):$bad"; fi
+done
+
+# --- 5. p3: the boot path, nothing else (DS3 §2) ------------------------------------------------
+kv=$INPUT_KERNEL_VERSION
+[ -f "$p3/boot.scr" ] || die "p3 has no boot.scr"
+scr=$(mkimage -l "$p3/boot.scr" 2>&1)
+# Modern mkimage prints one "Image Type: RISC-V Linux Script (uncompressed)" line where older ones
+# print Architecture/Operating System separately; both carry the same header fields.
+scr_ok=0
+if printf '%s\n' "$scr" | grep -Eq 'Image Type:[[:space:]]*RISC-V Linux Script' \
+	|| { printf '%s\n' "$scr" | grep -Eq 'Architecture:[[:space:]]*RISC-V' \
+	     && printf '%s\n' "$scr" | grep -Eq 'Operating System:[[:space:]]*Linux'; }; then
+	scr_ok=1
+fi
+scr_load=$(printf '%s\n' "$scr" | sed -n 's/^Load Address *: //p')
+if [ "$scr_ok" = 1 ] && [ "${scr_load:-x}" = 00000000 ]; then
+	row PASS p3-boot.scr "u-boot script image, riscv/linux, load address $scr_load"
+else
+	row FAIL p3-boot.scr "mkimage does not report script/riscv/linux at load 0: $(printf '%s' "$scr" | tr '\n' '|' | cut -c1-300)"
+fi
+row INFO p3-boot.scr-sha "$(sha256sum < "$p3/boot.scr" | cut -d' ' -f1) $(stat -c %s "$p3/boot.scr") bytes"
+
+[ -f "$p3/vmlinuz-$kv" ] || die "p3 has no vmlinuz-$kv"
+mkdir -p "$WORK/pkg"
+tar --zstd -xf "$kernel_pkg" -C "$WORK/pkg" --exclude=.PKGINFO --exclude=.MTREE \
+	--exclude=.BUILDINFO --exclude=.INSTALL
+mk_kern=$(sha256sum "$WORK/pkg/usr/lib/modules/$kv/vmlinuz" | cut -d' ' -f1)
+p3_kern=$(sha256sum "$p3/vmlinuz-$kv" | cut -d' ' -f1)
+check p3-kernel "$mk_kern" "$p3_kern" "vmlinuz-$kv, $(stat -c %s "$p3/vmlinuz-$kv") bytes"
+
+cmdline=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$repo/parts/cmdline")
+got_cmdline=$(dtc -I dtb -O dts "$p3/uconsole-r01.dtb" 2>/dev/null | sed -n 's/^[[:space:]]*bootargs = "\(.*\)";$/\1/p' | head -1)
+check p3-dtb-cmdline "$cmdline" "$got_cmdline" "uconsole-r01.dtb /chosen/bootargs"
+row INFO p3-dtb-sha "$(sha256sum < "$p3/uconsole-r01.dtb" | cut -d' ' -f1) from $dtb_src"
+
+stray=$(layout_p3_unexpected "$p3" "$kv")
+if [ -z "$stray" ]; then row PASS p3-only-contract-files "boot.scr, vmlinuz-$kv, uconsole-r01.dtb$( [ -f "$p3/uconsole-r01-good.dtb" ] && printf ', uconsole-r01-good.dtb')"
+else row FAIL p3-only-contract-files "unexpected: $(printf '%s' "$stray" | tr '\n' ' ')"; fi
+
+# --- 6. p2 ships empty (DS3 §2) ----------------------------------------------------------------
+if $SUDO mount -o ro "${L}p2" "$WORK/mnt/p2" 2>/dev/null; then
+	n=$($SUDO find "$WORK/mnt/p2" -mindepth 1 | wc -l)
+	if [ "$n" = 0 ]; then row PASS p2-empty "0 entries (marker channel, not storage)"; else row FAIL p2-empty "$n entries"; fi
+	$SUDO umount "$WORK/mnt/p2"
+else
+	row SKIP p2-empty "p2 did not mount read-only"
+fi
+
+# --- 7. p4: the kernel package, file by file (hash, not eyeball) --------------------------------
+tar --zstd -tf "$kernel_pkg" | grep -v '/$' \
+	| grep -v -x -e .PKGINFO -e .MTREE -e .BUILDINFO -e .INSTALL | sort > "$WORK/pkg-list"
+pkg_files=$(wc -l < "$WORK/pkg-list")
+missing=0 differ=0
+while read -r f; do
+	if [ ! -f "$p4/$f" ]; then missing=$((missing + 1)); continue; fi
+	cmp -s "$WORK/pkg/$f" "$p4/$f" || differ=$((differ + 1))
+done < "$WORK/pkg-list"
+hash_tree() { ( cd "$1" && xargs -a "$2" -d '\n' sha256sum ) | sort | sha256sum | cut -d' ' -f1; }
+pkg_agg=$(hash_tree "$WORK/pkg" "$WORK/pkg-list")
+img_agg=$(hash_tree "$p4" "$WORK/pkg-list")
+if [ "$missing" = 0 ] && [ "$differ" = 0 ] && [ "$pkg_agg" = "$img_agg" ]; then
+	row PASS kernel-installed "$pkg_files/$pkg_files files byte-identical to $(basename "$kernel_pkg"); aggregate sha256 $img_agg"
+else
+	row FAIL kernel-installed "$missing missing, $differ differing of $pkg_files (package $pkg_agg, image $img_agg)"
+fi
+
+# --- 8. the overlay's manifest, verified inside the image ---------------------------------------
+tmp=$WORK/manifest
+grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$overlay_repo/files.sha256" > "$tmp"
+entries=0 ok=0 bad=""
+while read -r sha size mode path; do
+	entries=$((entries + 1))
+	case "$path" in
+		overlay/*) dest=$p4/${path#overlay/} ;;
+		firmware/*) dest=$p4/usr/lib/firmware/brcm/${path#firmware/} ;;
+		*) bad="$bad $path(unknown-prefix)"; continue ;;
+	esac
+	if [ -L "$dest" ]; then
+		# apply-overlay.sh hashes the link target string for a symlink, and links are 0777.
+		got_sha=$(printf '%s' "$(readlink "$dest")" | sha256sum | cut -d' ' -f1)
+		got_size=$(printf '%s' "$(readlink "$dest")" | wc -c | tr -d ' ')
+		got_mode=777
+	elif [ -f "$dest" ]; then
+		got_sha=$($SUDO sha256sum "$dest" | cut -d' ' -f1)
+		got_size=$(stat -c %s "$dest")
+		got_mode=$(stat -c %a "$dest")
+	else
+		bad="$bad $path(missing)"; continue
+	fi
+	if [ "$got_sha" = "$sha" ] && [ "$got_size" = "$size" ] \
+		&& [ "$(( 8#$got_mode ))" = "$(( 8#$mode ))" ]; then
+		ok=$((ok + 1))
+	else
+		bad="$bad $path($got_sha/$got_size/$got_mode != $sha/$size/$mode)"
+	fi
+done < "$tmp"
+if [ "$ok" = "$entries" ]; then row PASS overlay-installed "$ok/$entries manifest entries verified in p4 (sha256, size, mode)"
+else row FAIL overlay-installed "$ok/$entries verified; mismatched:$(printf '%s' "$bad" | cut -c1-400)"; fi
+
+# --- 9. firmware, by hash (DS3 §7 / D4) ---------------------------------------------------------
+for want in "brcmfmac43456-sdio.bin 585884 7978727a783db09f44de2e87b3348adf0fa0b1c6f85ee093545f94f0e57f180f" \
+            "BCM4345C5.hcd 55676 fb9f4ec2df5301bd35f416384e103c012c5983024c49aa72fbbaf90177512caa"; do
+	# three fields per line; splitting the line is the point (SC2086)
+	# shellcheck disable=SC2086
+	set -- $want
+	f=$p4/usr/lib/firmware/brcm/$1
+	if [ ! -f "$f" ]; then row FAIL "firmware-$1" "missing from p4/usr/lib/firmware/brcm"; continue; fi
+	got=$(sha256sum "$f" | cut -d' ' -f1); size=$(stat -c %s "$f")
+	if [ "$got" = "$3" ] && [ "$size" = "$2" ]; then row PASS "firmware-$1" "$size bytes, sha256 $got"
+	else row FAIL "firmware-$1" "expected $2 bytes / $3, found $size / $got"; fi
+done
+txt=$p4/usr/lib/firmware/brcm/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt
+[ -f "$txt" ] && row INFO firmware-board-file "$(stat -c %s "$txt") bytes, sha256 $(sha256sum < "$txt" | cut -d' ' -f1)"
+
+# --- 10. baked kernel version -------------------------------------------------------------------
+if [ -f "$p4/usr/lib/uconsole-r01/kernel-version" ]; then
+	check kernel-version "$INPUT_KERNEL_VERSION" "$(tr -d '\n' < "$p4/usr/lib/uconsole-r01/kernel-version")"
+else
+	row FAIL kernel-version "p4/usr/lib/uconsole-r01/kernel-version is missing"
+fi
+
+# --- 11. secrets (DS3 §7) -----------------------------------------------------------------------
+leaks=""
+n=$(find "$p4/etc/ssh" -maxdepth 1 -name 'ssh_host_*' 2>/dev/null | wc -l)
+[ "$n" = 0 ] || leaks="$leaks $n ssh_host_*"
+for f in root/.ssh root/authorized_keys root/.bash_history var/lib/iwd; do
+	if [ -e "$p4/$f" ]; then
+		case "$f" in
+			var/lib/iwd) n=$(find "$p4/$f" -name '*.psk' 2>/dev/null | wc -l); [ "$n" = 0 ] || leaks="$leaks $n iwd-psk" ;;
+			*) leaks="$leaks $f" ;;
+		esac
+	fi
+done
+n=$(find "$p4" -name authorized_keys 2>/dev/null | wc -l)
+[ "$n" = 0 ] || leaks="$leaks $n authorized_keys"
+if [ -f "$p4/etc/machine-id" ] && [ -s "$p4/etc/machine-id" ]; then leaks="$leaks machine-id-populated"; fi
+if [ -f "$p4/etc/shadow" ]; then
+	# the awk program is single-quoted on purpose: $1/$2 are awk's fields (SC2016)
+	# shellcheck disable=SC2016
+	rootfield=$($SUDO awk -F: '$1=="root"{print $2}' "$p4/etc/shadow")
+	case "$rootfield" in '!'*|'*'*) ;; *) leaks="$leaks root-unlocked($rootfield)" ;; esac
+	# shellcheck disable=SC2016
+	cpifield=$($SUDO awk -F: '$1=="cpi"{print $2}' "$p4/etc/shadow")
+	[ -z "$cpifield" ] || leaks="$leaks cpi-user"
+else
+	row SKIP etc-shadow "no base rootfs in this image: there is no /etc/shadow to judge"
+fi
+# DS3 §7 "no $HOME/… in any shipped script or unit": these are the files this repo contributes.
+for f in "$p4"/etc/systemd/system/uconsole-*.service "$p4"/etc/systemd/system/ssh-host-keys.service \
+	"$p4"/usr/local/lib/uconsole-r01/*; do
+	[ -f "$f" ] || continue
+	grep -q -e '/home/' -e '/root/projects' "$f" && leaks="$leaks home-path-in:${f#"$p4"}"
+done
+if [ -z "$leaks" ]; then row PASS secrets "no host keys, authorized_keys, /root/.ssh, shell history, *.psk, populated machine-id, unlocked root"
+else row FAIL secrets "leaks:$(printf '%s' "$leaks" | cut -c1-400)"; fi
+
+# --- 12. unit enablement (parts/units.sh, DS3 §4, D20) -----------------------------------------
+systemd=$p4/etc/systemd/system
+miss=""
+for spec in $R01_UNITS_ENABLED; do
+	unit=${spec%%:*}
+	[ -f "$systemd/$unit" ] || miss="$miss $unit(missing)"
+	for target in $(printf '%s' "${spec#*:}" | tr ':' ' '); do
+		[ -L "$systemd/$target/$unit" ] || miss="$miss $unit(not-in-$target)"
+	done
+done
+[ -z "$miss" ] || row FAIL units-enabled "incomplete:$miss"
+[ -n "$miss" ] || row PASS units-enabled "$(printf '%s' "$R01_UNITS_ENABLED" | wc -w) first-boot units enabled in the documented targets"
+viol=""
+for unit in $R01_UNITS_NEVER_ENABLED; do
+	found=$(find "$systemd" -mindepth 2 \( -path '*.wants/*' -o -path '*.requires/*' -o -path '*.upholds/*' \) -name "$unit" 2>/dev/null)
+	[ -z "$found" ] || viol="$viol $unit"
+done
+if [ -z "$viol" ]; then
+	row PASS units-quiescent "$(printf '%s' "$R01_UNITS_NEVER_ENABLED" | wc -w) installed-and-off units (4G/GNSS/battery/selftest) have no enablement symlink"
+else
+	row FAIL units-quiescent "enabled but must be off (D20):$viol"
+fi
+row INFO selftest-unit "$([ -f "$systemd/uconsole-selftest.service" ] && echo present || echo absent) (/usr/bin/uconsole-selftest ships from the overlay; it is not built yet)"
+
+# --- 13. what this image cannot answer ----------------------------------------------------------
+if [ -f "$p4/etc/shadow" ] || [ -f "$p4/usr/lib/systemd/system/sshd.service" ]; then
+	row INFO base-rootfs "base rootfs content present: sshd/iwd/networkd enablement and hostname are that tree's"
+else
+	row SKIP base-rootfs "no base rootfs in this image: sshd/iwd/networkd enablement, /etc/hostname, /etc/shadow cannot be judged"
+fi
+row INFO not-covered "never booted, never flashed: boot.scr execution, the vendor u-boot path, grow-rootfs and first boot are unproven here"
+
+echo
+echo "rows: PASS=$rows_pass FAIL=$rows_fail SKIP=$rows_skip"
+echo "image $img_sha $img_bytes bytes"
+if [ "$rows_fail" -ne 0 ]; then echo "VERDICT: FAIL"; exit 1; fi
+echo "VERDICT: PASS"

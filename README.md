@@ -5,49 +5,138 @@ writer and verifier, and the flash/recovery instructions. This is the repo where
 card, and the only one that ships a `.img`. Created in WBS **R0** (`16-publish-wbs.md`) from the repo
 topology design **`design-repos.md` §4.4** — that design is the source of every rule below.
 
-**R0 state: skeleton.** `parts/`, `scripts/`, `docs/`, `ci/` hold `.gitkeep` only; the file names they
-must receive are in the layout table. No `Makefile` body exists — `make image` is R4's.
+**R4a state: the builder exists and an image was built and verified on the build host.**
+`scripts/make-image.sh` turns three hash-pinned inputs into a 4096 MiB sparse `.img` (159 MiB on
+disk); `scripts/verify-image.sh` re-reads that file and prints one PASS/FAIL/SKIP row per contract
+clause; `tests/run-tests.sh` proves the failure side — a missing or substituted input stops the
+build with exit 3 and writes nothing. **Nothing here has been flashed or booted, and no CI job has
+run** (§5.6: a green run means the assertion, never "it works"). The card writer
+(`scripts/write-card.sh`), `scripts/qemu-boot.sh` and `ci/*.sh` are still R4b.
+
+## What the build consumes — three inputs, each by sha256 (`parts/inputs.sh`)
+
+| edge | input | pin (this build) |
+|---|---|---|
+| E2 | `linux-uconsole-r01-7.3.5.r01.1-1-riscv64.pkg.tar.zst` | `86c2283370f0313c740f435a1e695e01b10ea94380b1774cbaf303b56403fc97` |
+| E3 | the rootfs overlay repo's `files.sha256` (94 entries) | `66bfdd0fa9ba4d0724f22dcf104808ee958f69fab46d2af9ac612c0c94cf2528` |
+| D15 | vendor boot region, `pkg/backup.bin.xz` in the lab tree | raw `2eb83d92e9fe14654dca7ae0ac3dd1d90a90c0d391ccf60e5b1ef877a100f44e` (33546240 B) |
+
+Two honest notes on that table:
+
+- **The E3 input is the overlay, not the rootfs tarball.** DS3 §8 names `rootfs-arch-<tag>.tar.zst`;
+  that tarball is not published yet (the rootfs repo is in its overlay phase), so `p4` is *kernel
+  package + overlay and nothing else*. The builder pins the overlay repo's `files.sha256` by hash
+  and re-verifies all 94 entries inside the image, so the pin is as strong as a tarball pin — but a
+  userland-less p4 cannot boot to a shell, and this README must not pretend otherwise.
+- **The boot region is embedded by default** (`--no-bootloader` writes the zero-filled region
+  instead). Nothing vendor-owned is committed: the blob is read from the lab tree at build time and
+  its raw sha256 recorded in `out/*.build-manifest.txt`. §2.4's "the published image must not carry
+  it" and D15's "the shipped image boots" are still in tension — that call is the operator's, and
+  the switch is how it gets made.
+
+## How to build, verify, test
+
+```
+scripts/make-image.sh                     # -> out/uconsole-r01-arch-<ver>.img + .build-manifest.txt + SHA256SUMS
+scripts/verify-image.sh                   # re-reads the newest out/*.img; exit 0 iff FAIL=0
+tests/run-tests.sh                        # the missing/substituted-input tests; needs no root
+scripts/make-image.sh --check-inputs      # print the input table and stop (what CI's e2e will do)
+```
+
+Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--bootloader` / `--no-bootloader`,
+`--dtb-variant board|bt`, `--scratch`). Heavy scratch goes to `$HOME/projects/.scratch/r4a`, never
+`/tmp`; a failed build keeps its work directory and prints where.
+
+## The image
+
+Partition table from `parts/layout.sh` (DS3 §1, the stock ClockworkPi geometry the vendor u-boot is
+built around), disk id `0x52303141`, sector 1 empty so bytes 0–8191 stay the loader's:
+
+| slot | start | sectors | type | notes |
+|---|---|---|---|---|
+| 2 | 69632 | 249856 | `0c` | FAT, label `UCONSOLE`, empty — the marker channel |
+| 3 | 319488 | 1001472 | `83`, bootable | `boot.scr`, `vmlinuz-<ver>`, `uconsole-r01.dtb` |
+| 4 | 1320960 | 7065600 | `83` | the kernel package's `/usr/lib/modules/<ver>` tree, the overlay, the units |
+
+Boot-script rules (DS3 §3, all asserted by `verify-image.sh`):
+
+- **Device tree:** the board variant `sun20i-d1-clockworkpi-uconsole.dtb` from the kernel package by
+  default; `--dtb-variant bt` selects the `-bt` tree (the BT-equipped board revision) and is
+  therefore a *build-time* choice recorded in the manifest, never a runtime guess.
+- **Cmdline:** the single line in `parts/cmdline`, patched into the dtb's `/chosen/bootargs` (the
+  kernel package ships no cmdline of its own). `boot.scr` loads kernel + dtb to the contract's
+  addresses and passes the dtb; it embeds no second copy of the cmdline, so there is one spelling.
+- **No `extlinux.conf`, no `uEnv.txt`, no `grub.cfg`, no `.dtb` soup on p3:** `parts/layout.sh`'s
+  `layout_p3_unexpected()` is the rule, and `tests/p3-stray-test.sh` proves it names a stray.
+
+First-boot state (DS3 §4, D20): `uconsole-grow-rootfs.service` enabled in `sysinit.target.wants`
+(it must run before the switch-root), `uconsole-firstboot.service` in `multi-user.target.wants`,
+`ssh-host-keys.service` in both `multi-user.target.wants` and `sshd.service.requires`; the thirteen
+4G/GNSS/battery/selftest units
+are installed and **off** (no enablement symlink anywhere — `units-quiescent` row). Credentials:
+no host keys, no `authorized_keys`, no `/root/.ssh`, no shell history, no `*.psk`, no populated
+`machine-id`, and root's `shadow` field must stay locked — all checked as rows.
+
+## What this run proves — and what it does not
+
+`scripts/verify-image.sh` on `out/uconsole-r01-arch-7.3.5-r01.1.img`
+(4294967296 B logical, 159 MiB on disk, sha256
+`a57beea8496ea1c38020ed5ef4c80fb29779551f3b31adf7daf0d0f4b585a4d1`), **rows: PASS=22 FAIL=0
+SKIP=2, VERDICT: PASS**. The load-bearing rows, quoted:
+
+```
+PASS layout           3 slots == parts/layout.sh: 2 69632 249856 c 0; 3 319488 1001472 83 1; 4 1320960 7065600 83 0
+PASS boot-region      2eb83d92e9fe14654dca7ae0ac3dd1d90a90c0d391ccf60e5b1ef877a100f44e
+PASS boot-region-magic eGON.BT0
+PASS p3-dtb-cmdline   earlycon=sbi console=tty0 clk_ignore_unused loglevel=4 fbcon=rotate:1 cma=8M net.ifnames=0 root=/dev/mmcblk0p4 rootwait rootfstype=ext4 rw panic=-1 systemd.crash_action=freeze
+PASS p3-only-contract-files boot.scr, vmlinuz-7.3.5-r01.1, uconsole-r01.dtb
+PASS kernel-installed 282/282 files byte-identical to linux-uconsole-r01-7.3.5.r01.1-1-riscv64.pkg.tar.zst; aggregate sha256 141a51e7c653f1fd830a7c86c00473cd5c549969b4ca7d0c3dc012aa47c481b6
+PASS overlay-installed 94/94 manifest entries verified in p4 (sha256, size, mode)
+PASS units-quiescent  13 installed-and-off units (4G/GNSS/battery/selftest) have no enablement symlink
+SKIP base-rootfs      no base rootfs in this image: sshd/iwd/networkd enablement, /etc/hostname, /etc/shadow cannot be judged
+```
+
+`tests/run-tests.sh`: **8/8** — `inputs-resolve`, `kernel-package-missing`,
+`kernel-package-substituted`, `overlay-missing`, `bootloader-missing`, `bootloader-substituted`
+(each exit 3, no image written), `nothing-written`, `p3-stray-rule`.
+
+What that does **not** prove, and what nobody should read into it:
+
+- **Never flashed, never booted.** `boot.scr`'s own syntax, its payload checks, the vendor u-boot's
+  distro-boot path, grow-rootfs on first boot and the panel are unproven here.
+- **No CI run.** `.github/workflows/ci.yml` is untouched by R4a: `e2e`, `assert-layout`,
+  `qemu-boot` and `write-verify` are still `if: ${{ false }}`.
+- **No base rootfs**, therefore no userspace: two rows SKIP rather than guess, and the image cannot
+  reach a login prompt yet.
+- `/usr/bin/uconsole-selftest` ships from the overlay but is not built by its repo yet, so the unit
+  is installed-and-off and DS3 §5's hooks are untested.
+- **The known-good dtb fallback has nothing to fall back to:** `parts/boot.cmd` loads
+  `uconsole-r01-good.dtb` when p3 carries no `r01-ML-OK.txt` marker, and this image ships neither.
+  A real boot therefore depends on the marker path, which is a boot-time fact this repo cannot
+  assert — it is listed here so the first flash does not discover it.
 
 ## What this repo owns (§2.4)
 
 | path | what it is |
 |---|---|
-| `parts/layout.sh` | the partition table and sizes — the single place the sizes live, so `ci/assert-layout.sh` can compare a built image's `sfdisk -d` against the documented table instead of trusting it |
-| `parts/boot.cmd`, `parts/boot.scr.in` | the u-boot script and the template `mkimage` turns into `boot.scr` |
-| `scripts/make-image.sh` | `make image` |
-| `scripts/write-card.sh`, `scripts/verify-card.sh` | the card writer and the write-verify step |
-| `scripts/qemu-boot.sh` | the QEMU boot smoke |
-| `docs/flash.md`, `docs/recovery.md`, `docs/boot-chain.md` | flash instructions, recovery, and the four boot-chain invariants |
+| `parts/layout.sh` | the partition table, the boot-region offset and the p3 name rule — the single place the sizes live; `verify-image.sh` and `tests/` read it, not a copy |
+| `parts/inputs.sh` | the three inputs and their sha256 pins; `--check-inputs` prints it |
+| `parts/boot.cmd`, `parts/boot.scr.in`, `parts/cmdline` | the u-boot script, its `mkimage` template, the one cmdline |
+| `parts/units.sh` | which units the image enables, and which must stay off (D20) |
+| `scripts/make-image.sh` | `make image`: verify inputs → boot.scr → dtb → table → region → filesystems → p3/p4 → manifest |
+| `scripts/verify-image.sh` | the verifier: rows over the built file, `out/verify-*.txt` |
+| `tests/run-tests.sh`, `tests/p3-stray-test.sh` | the failure-side tests |
+| `docs/flash.md`, `docs/recovery.md`, `docs/boot-chain.md` | flash, recovery, and the four boot-chain invariants — R4b |
 | `--distro` switch | stub only (X2): shaped for, not built |
 
 ## What this repo must never contain (§2.4, enforced by `lint`)
 
 - Patch text, kernel config symbols, userspace package choices, firmware blobs.
-- **The raw 0–32 MiB vendor bootloader.** That region is copied verbatim from the user's own stock
-  image at flash time (`docs/flash.md` explains how); committing it would redistribute the bootloader
-  and would make the published `.img` differ from what the `e2e` job asserts about it.
+- **The raw 0–32 MiB vendor bootloader.** It is read from the lab tree at build time, never tracked
+  (`.gitignore` covers `backup.bin*`); `lint` is the second line of defence.
 - Anything on the cross-cutting forbidden list (§2.6), identical in all five repos — which is what
   makes `backup.bin*`, `extlinux.conf` and `grub.cfg` a lint failure here rather than a review
   comment.
-
-## Layout (§4.4, depth 2)
-
-```
-parts/     layout.sh (the partition table), boot.cmd, boot.scr.in
-scripts/   make-image.sh, write-card.sh, verify-card.sh, qemu-boot.sh
-docs/      flash.md, recovery.md, boot-chain.md (the four invariants)
-ci/        e2e.sh, assert-layout.sh, assert-bootscr.sh
-```
-
-## Inputs, by checksum only (§3.2)
-
-The image consumes two released artefacts and must not know what a patch, a config symbol or a
-package split is (§1, PLAN §3: "anything that leaks across those lines is a design bug"):
-
-| edge | input | pinning |
-|---|---|---|
-| E2 | `linux-uconsole-r01-<pkgver>-<pkgrel>-riscv64.pkg.tar.zst` + `.sha256` | by sha256, never "latest release" |
-| E3 | `rootfs-arch-<tag>.tar.zst` + `.sha256` + `packages.lock` | as E2 |
 
 ## Version (§3.4)
 
@@ -57,21 +146,9 @@ kernel string on purpose: the release is named after the one number a user can c
 ## CI: what it proves today
 
 `ci.yml` runs exactly one job with a body, `lint`: it fails on any tracked path matching §2.6 (which
-includes the vendor bootloader and `extlinux.conf`).
-
-`assert-layout`, `e2e`, `qemu-boot` and `write-verify` (§5.2) are present as **disabled** jobs
-(`if: ${{ false }}`) with the work named in a TODO; enabling them is R4. They are disabled rather
-than stubbed-green because a green run must mean the job's stated assertion and nothing more (§5.1
-rule 2, §5.6).
-
-When R4 finishes, a green run will prove: *the partition table and boot-chain invariants hold, the
-image boots in QEMU, and the writer and verifier agree.* It will not prove that u-boot finds the card
-on real hardware, nor that the panel lights (§5.6).
-
-`assert-layout` is the highest-value job in the design: three of the four boot-chain invariants
-(`extlinux.conf` absent on p3, the 0–32 MiB region empty, `boot.scr`'s embedded md5 matching
-`mkimage -l`) are exactly the mistakes that cost this project days, and all three are statically
-checkable on an image file (§5.2).
+includes the vendor bootloader and `extlinux.conf`). The other four jobs stay disabled with the work
+named in a TODO; R4a built the local equivalents (`make-image.sh`, `verify-image.sh`,
+`tests/run-tests.sh`) but enabled no job, because a job that has never run green must not claim to.
 
 ## Licence — inherited, never invented (D5)
 

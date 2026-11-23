@@ -1,0 +1,26 @@
+#!/bin/sh
+# Expand partition 4 to the end of the card/eMMC and grow ext4 into it. Runs once, gated by
+# /root/.rootfs-grown (DS3 §4 unit 1). The image ships a 4 GiB-wide p4 because it must flash to
+# any card ≥ 4 GiB; without this a 64 GB card would carry a 4 GiB root and the journals would die
+# of ENOSPC.
+#
+# Carried from uconsole-r01-arch/scripts/assemble_image.sh, which DS3 §4 names as the implementation
+# that exists today, so the image behaves the way the board has already been measured to behave.
+# It is not re-tested in this repo: it needs a booted card.
+set -e
+ROOT=$(findmnt -no SOURCE /) || exit 0
+case "$ROOT" in *p4) ;; *) echo "unexpected root $ROOT, doing nothing"; exit 0;; esac
+DEV=$(lsblk -no PKNAME "$ROOT" | head -1)
+[ -n "$DEV" ] || exit 0
+D=/dev/$DEV
+START=$(blockdev --getstart "$ROOT")
+TOTAL=$(blockdev --getsz "$D")
+NEWSZ=$(( TOTAL - START - 2048 ))
+CUR=$(blockdev --getsz "$ROOT")
+if [ "$NEWSZ" -le "$CUR" ]; then echo "already full size ($CUR sectors)"; exit 0; fi
+echo "growing $ROOT: $CUR -> $NEWSZ sectors on $D"
+sfdisk --no-reread --force --part-size "$D" 4 "$NEWSZ"
+partx --update "$D"
+resize2fs "$ROOT"
+touch /root/.rootfs-grown
+echo "root filesystem grown; this script will not run again"

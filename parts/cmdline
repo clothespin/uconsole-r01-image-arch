@@ -1,0 +1,17 @@
+# The published kernel command line — DS3 (docs/design-image.md) §3.
+#
+# The kernel is built with CONFIG_CMDLINE="" and CONFIG_CMDLINE_OF=y, so this string reaches Linux
+# only as /chosen/bootargs in the device tree: it is compiled into uconsole-r01.dtb on p3 at build
+# time by scripts/make-image.sh, and nothing on the card carries it in text form.
+#
+# Exactly the line DS3 §3 records as published, which differs from the lab dtbs on purpose:
+#   - no console=ttyS0. With ttyS0 listed after tty0 the serial port becomes /dev/console,
+#     systemd grabs it and getty@tty1 never starts: the panel shows the kernel log and then nothing,
+#     which looks exactly like a hang. console=tty0 and no other console.
+#   - no init=. /sbin/r01-init is lab bring-up scaffolding; the published image runs systemd as PID 1.
+#   - no earlyprintk=/systemd.setenv=SYSTEMD_LOG_LEVEL=debug, which the lab dtbs carry for
+#     bring-up verbosity and DS3 §3's published line does not name.
+# root= stays a block path and not a PARTUUID: the vendor name_to_dev_t() accepts only GPT-style
+# PARTUUIDs and this table is DOS. panic=-1 freezes on panic so the panel keeps the oops text;
+# systemd.crash_action=freeze stops systemd from resetting the machine on a fatal PID 1 error.
+earlycon=sbi console=tty0 clk_ignore_unused loglevel=4 fbcon=rotate:1 cma=8M net.ifnames=0 root=/dev/mmcblk0p4 rootwait rootfstype=ext4 rw panic=-1 systemd.crash_action=freeze

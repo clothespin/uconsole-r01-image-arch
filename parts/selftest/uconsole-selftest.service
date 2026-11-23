@@ -1,0 +1,15 @@
+[Unit]
+# DS3 §5: /usr/bin/uconsole-selftest plus this unit (oneshot, RemainAfterExit=no), "not enabled by
+# default — CI and the release drill start it explicitly". The image installs the unit and no
+# symlink to it; scripts/verify-image.sh fails if one appears.
+#
+# The binary is not built yet: it belongs to the overlay repo's selftest/ tree, which ships only
+# .gitkeep today, so on this image the ConditionPathExists below makes an explicit `systemctl start
+# uconsole-selftest` fail loudly rather than run nothing. README says so in the "not present" list.
+Description=uConsole R-01 selftest (contract §5)
+ConditionPathExists=/usr/bin/uconsole-selftest
+
+[Service]
+Type=oneshot
+RemainAfterExit=no
+ExecStart=/usr/bin/uconsole-selftest

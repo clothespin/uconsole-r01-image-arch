@@ -1,0 +1,69 @@
+#!/bin/sh
+# DS3 §4 row 3: apply the two things a flasher can leave on p2, once, then mark the gate.
+#
+#   /p2/authorized_keys          installed as /root/.ssh/authorized_keys (0600) and deleted from p2
+#   /p2/r01-firstboot.conf       HOSTNAME=<name>, TIMEZONE=<Area/City>, one per line, optional
+#
+# The image ships no credential (§7): no password hash, no key, no user. This is the only path that
+# works before the user has typed anything, and it is the flasher's file, not the image's.
+#
+# Carried in shape from uconsole-r01-arch/scripts/assemble_image.sh (the implementation DS3 §4
+# names), simplified to what the contract's row says. Not re-tested in this repo: it needs a booted
+# card, and no image built here has been booted.
+set -eu
+marker=/root/.firstboot-done
+[ -e "$marker" ] && exit 0
+
+root=$(findmnt -no SOURCE /)
+case "$root" in
+	/dev/*p4|/dev/*4) ;;
+	*) echo "uconsole-firstboot: root is $root, not a p4; not touching anything"; exit 1 ;;
+esac
+dev=$(lsblk -no PKNAME "$root" | head -1)
+[ -n "$dev" ] || { echo "uconsole-firstboot: cannot resolve the disk of $root"; exit 1; }
+case "$dev" in
+	*[0-9]) p2=/dev/${dev}p2 ;;   # mmcblk0 -> mmcblk0p2
+	*)      p2=/dev/${dev}2 ;;    # sda -> sda2
+esac
+
+mp=$(mktemp -d)
+trap 'umount "$mp" 2>/dev/null || true; rmdir "$mp" 2>/dev/null || true' EXIT
+# Read-write because the key file is deleted from p2 after it is installed: the same mount the
+# recovery markers need (DS3 §6). If p2 cannot be mounted the unit fails and is retried next boot —
+# marking the gate anyway would silently throw the key away.
+mount -t vfat -o rw "$p2" "$mp" || { echo "uconsole-firstboot: cannot mount $p2 read-write"; exit 1; }
+
+if [ -f "$mp/authorized_keys" ]; then
+	install -d -m 700 /root/.ssh
+	install -m 600 "$mp/authorized_keys" /root/.ssh/authorized_keys
+	rm -f "$mp/authorized_keys"
+	echo "uconsole-firstboot: installed /root/.ssh/authorized_keys from p2"
+fi
+
+if [ -f "$mp/r01-firstboot.conf" ]; then
+	# Only two keys are read and both are validated before use: this file is writable by anyone
+	# holding a card reader, so it is parsed, never sourced.
+	get() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$mp/r01-firstboot.conf" | head -1 | tr -d '"'; }
+	host=$(get HOSTNAME)
+	if [ -n "$host" ]; then
+		if printf '%s' "$host" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9-]{0,62}$'; then
+			hostnamectl set-hostname "$host"
+			echo "uconsole-firstboot: hostname $host"
+		else
+			echo "uconsole-firstboot: ignoring invalid HOSTNAME '$host'" >&2
+		fi
+	fi
+	tz=$(get TIMEZONE)
+	if [ -n "$tz" ]; then
+		if [ -f "/usr/share/zoneinfo/$tz" ]; then
+			timedatectl set-timezone "$tz"
+			echo "uconsole-firstboot: timezone $tz"
+		else
+			echo "uconsole-firstboot: no such timezone '$tz'" >&2
+		fi
+	fi
+fi
+
+umount "$mp"
+touch "$marker"
+echo "uconsole-firstboot: done, $marker written"
