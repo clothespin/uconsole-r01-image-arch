@@ -21,7 +21,11 @@ NEWSZ=$(( TOTAL - START - 2048 ))
 CUR=$(blockdev --getsz "$ROOT")
 if [ "$NEWSZ" -le "$CUR" ]; then echo "already full size ($CUR sectors)"; exit 0; fi
 echo "growing $ROOT: $CUR -> $NEWSZ sectors on $D"
-sfdisk --no-reread --force --part-size "$D" 4 "$NEWSZ"
+# util-linux sfdisk has no --part-size either (measured 2026-11-23: "sfdisk: unrecognized
+# option '--part-size'").  Write the entry explicitly with an absolute start so that a
+# grown partition can never move, which would destroy the filesystem.
+printf 'start=%s, size=%s, type=83\n' "$START" "$NEWSZ" | \
+	sfdisk --no-reread --force --no-tell-kernel "$D" -N 4
 partx --update "$D"
 resize2fs "$ROOT"
 touch /root/.rootfs-grown
