@@ -71,3 +71,50 @@ rootfs *tree* into `p4` before both, so the boot chain can be tried on hardware 
 - `tests/run-tests.sh` (9/9): the vendor-image refusal added as a case; still no image written by any
   of the six failing builds.
 - Nothing flashed, nothing booted, no board access, no push.
+
+### R4c — the write side: a writer that refuses, a recovery card, and the procedure
+
+The image contract says what a written card must be able to prove (DS1 §5–§6). This adds the
+operator's tools and drops several claims the lab tree does not support.
+
+- `scripts/write-image.sh` — refuses unless all of: the image's sha256 matches a `SHA256SUMS` line
+  *beside it* (name-independent, so release and `TESTBED-…` images take the same path); the target is
+  a whole disk (`target-partition` for `/dev/sdb1`-shaped names); it is not mounted or swap; it is not
+  the disk this host boots from (no override); it is at least as large as the image; and
+  `/sys/block/<dev>/removable` is 1. `--yes` authorises. `--dry-run` prints every command with `sudo`
+  and runs *none* of them — not even the reads — so a dry run provably cannot touch the target: the
+  5 GiB backing file behind the loop device is still `0 KiB` used afterwards. Then
+  `dd bs=4M conv=fsync status=progress`, and a read-back: the first MiB with `iflag=direct` (the
+  device, not the page cache) plus `sfdisk -d` with device names normalised to slot numbers — both
+  sides printed. Exit 0 wrote+verified, 3 refused before writing, 2 tool error,
+  1 written-but-mismatched. A `TESTBED-` name gets a 3-line credential banner either way.
+- the credential warning is printed by `write-image.sh` on stdout-with-`!!` before any check that
+  can fail, and repeated as one line after the write; the builder keeps its own wording
+  (`scripts/make-image.sh:138`, `:478`) — not factored into a shared helper, because the writer's
+  warning is about the *card* and the builder's is about the *build*.
+- `scripts/mk-card.sh` — the recovery direction: refuses a `TESTBED-…` image (lab credentials, never
+  proven to boot), delegates the write to `write-image.sh` so there is one set of refusals and one
+  read-back, records `out/card-<UTC>.txt` (device, image, digest, host, time; `--record-dir` to
+  relocate) and prints the recovery checklist with the lab file behind each step.
+- `docs/write-and-recover.md` — Linux write/verify; the refusal table; the reader caveat
+  (`uconsole-r01-arch/scripts/flash.sh:5-14` watches a stalled `14cd:1212` transfer, this tool has no
+  watchdog); **macOS: not documented, deliberately** — no host, no macOS line in the lab tree, and the
+  checks are `/sys`/`/proc` based, so a `dd` recipe would be an unexecuted instruction; **boot order:
+  no claim.** The lab tree has 0 hits for a boot-order statement; what it does say is that the
+  BootROM boots from the card (`uconsole-r01-arch/docs/design-image.md:85-86`) and the rootfs is
+  `/dev/mmcblk0p4` on it (`docs/00-status.md:12`). The no-boot steps are cited by path:
+  `docs/07-traps.md:1948` (trap #38, a stale address is not a dead board), `:62-66` (boot_id),
+  `docs/09-mainline-bringup.md:113-115` (the `1d6b:0104` `ttyGS0` gadget), `docs/06-access.md:7` and
+  `:106-112` (`screen /dev/ttyACM* 115200`, the node renumbers), `docs/07-traps.md:1650` (the login
+  prompt), `uconsole-r01-arch/diag/r01-hardreboot.sh` (sysrq `s`, `u`, `b` — never `b` first), and
+  `docs/09-mainline-bringup.md:187` (`1f3a:efe8` FEL with the card out, untested here).
+- `tests/write-image-test.sh` — **11/11**, no hardware, 3.3 s, every target a loop device or a host
+  path: `digest-corrupt` (`3`), `not-a-block-device` (`3`), `mounted-device` (`3`), `no-confirm`
+  (`3`), `partition-refused` (`/dev/nvme2n1p2`, `3`), `host-disk-refused` (`/dev/nvme2n1`, `3`),
+  `testbed-dry-run` (5 GiB backing file still `0 KiB` used), `writes-and-verifies` (8 MiB loop device;
+  the test compares the first MiB itself), `mk-card-refuses-testbed` (`3`), `mk-card-dry-run`,
+  `mk-card-records-card` (8 MiB write; the `card-<UTC>.txt` names the image, its digest and the
+  device). The positive write is quoted in the commit body.
+- README gains the write/recovery section and the three non-claims (no real card, no macOS, no
+  boot-order claim).
+- Nothing flashed to a real card, no board access, no push.

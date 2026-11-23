@@ -10,8 +10,14 @@ topology design **`design-repos.md` §4.4** — that design is the source of eve
 disk); `scripts/verify-image.sh` re-reads that file and prints one PASS/FAIL/SKIP row per contract
 clause; `tests/run-tests.sh` proves the failure side — a missing or substituted input stops the
 build with exit 3 and writes nothing. **Nothing here has been flashed or booted, and no CI job has
-run** (§5.6: a green run means the assertion, never "it works"). The card writer
-(`scripts/write-card.sh`), `scripts/qemu-boot.sh` and `ci/*.sh` are still R4b.
+run** (§5.6: a green run means the assertion, never "it works").
+
+**R4c state: the write side exists and refuses more than it writes.** `scripts/write-image.sh`
+writes an image to a removable disk only after the digest matches a `SHA256SUMS` beside it and the
+target is a whole, unmounted, non-system, removable disk; `scripts/mk-card.sh` is the recovery
+direction; `docs/write-and-recover.md` is the operator's procedure; `tests/write-image-test.sh`
+proves each refusal on a loop device (11/11). Still never a real card: every write quoted in this
+repo went to a loop device. `scripts/qemu-boot.sh` and `ci/*.sh` remain unbuilt.
 
 ## What the build consumes — three inputs, each by sha256 (`parts/inputs.sh`)
 
@@ -40,8 +46,12 @@ Two honest notes on that table:
 scripts/make-image.sh                     # -> out/uconsole-r01-arch-<ver>.img + .build-manifest.txt + SHA256SUMS
 scripts/verify-image.sh                   # re-reads the newest out/*.img; exit 0 iff FAIL=0
 tests/run-tests.sh                        # the missing/substituted-input tests; needs no root
+tests/write-image-test.sh                 # the writer's refusals + a loop-device write; needs sudo -n
 scripts/make-image.sh --check-inputs      # print the input table and stop (what CI's e2e will do)
 scripts/make-image.sh --testbed-base DIR  # TESTBED-… .img from a local rootfs tree — never a release
+scripts/write-image.sh --target /dev/sdb --image out/<img> --dry-run   # print the plan, write nothing
+scripts/write-image.sh --target /dev/sdb --image out/<img> --yes       # write, then re-read it
+scripts/mk-card.sh --target /dev/sdb --image <known-good img> --yes    # the recovery direction
 ```
 
 Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--bootloader` / `--no-bootloader`,
@@ -121,6 +131,63 @@ password hash rather than the `!`/`*` DS3 §7 requires, and `secrets` names `/ro
 this mode's output never leaves the lab. Nothing here has been flashed or booted: a testbed image
 proves the chain up to the flash, and the board is the only place the rest gets proved.
 
+## Writing a card, and recovering one (R4c)
+
+`scripts/write-image.sh` is the only writer. It decides three things before `dd`, and every refusal
+prints the value it judged:
+
+- **the image is the one a `SHA256SUMS` beside it names**, and the digest matches — the file
+  *name* is not a rule, which is how a release image and a `TESTBED-…` image go through one tool;
+- **the target is a whole disk**, not a partition, not mounted, not swap, not the disk this host
+  is running from (no override), at least as large as the image, and removable per
+  `/sys/block/<dev>/removable`;
+- **`--yes` was given** — `--dry-run` prints every command it would run and runs none.
+
+After writing it re-reads the target's first MiB with `iflag=direct` (the device, not the page cache)
+and its partition table with `sfdisk -d`, printing both sides of each comparison. Real output of the
+dry run against the testbed image, target a 5120 MiB loop device:
+
+```
+!! TESTBED IMAGE — TESTBED-uconsole-r01-arch-7.3.5-r01.1.img carries lab credentials (captured root password hash,
+!! /root/.ssh, two iwd profiles). It must never be published, shared, or handed to
+!! anyone, and this card must not leave the lab. Lab operation only.
+write-image: digest  0d410c5f0f34bb955fb2ad9fdd46d767ff008570b76500547c0ebf2f760c9e2f  matches out/SHA256SUMS
+write-image: target /dev/loop1  whole disk loop1, removable=1, model=a loop device (a file, not a disk), 5120 MiB
++ sudo -n dd if=out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img of=/dev/loop1 bs=4M conv=fsync status=progress
++ sudo -n blockdev --flushbufs /dev/loop1
++ sudo -n dd if=/dev/loop1 of=…/target-head bs=1M count=1 iflag=direct status=none
++ head -c 1048576 out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img > …/image-head
++ sudo -n sfdisk -d /dev/loop1 > …/target.table
++ sfdisk -d out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img > …/image.table
+write-image: dry run — nothing written, nothing read back; /dev/loop1 untouched
+```
+
+`tests/write-image-test.sh` is **11/11** on the build host, no hardware, in 3 s: `digest-corrupt`,
+`not-a-block-device`, `mounted-device`, `no-confirm`, `partition-refused` (`/dev/nvme2n1p2`),
+`host-disk-refused` (`/dev/nvme2n1`, the disk this host boots from), `testbed-dry-run` (5 GiB target
+backing file still `0 KiB` used), `writes-and-verifies` (an 8 MiB loop device written and read back,
+first MiB compared by the test itself, not by the tool), `mk-card-refuses-testbed`, `mk-card-dry-run`,
+`mk-card-records-card` (an 8 MiB write whose `card-<UTC>.txt` record names the image, its digest and
+the device).
+
+`scripts/mk-card.sh` is the recovery direction: it refuses a `TESTBED-…` image (lab credentials,
+never proven to boot), delegates the write to `write-image.sh` so there is one set of refusals,
+records the card in `out/card-<UTC>.txt` (`--record-dir` to put it elsewhere), and prints the recovery
+checklist with the lab file behind each step. The procedure itself is
+`docs/write-and-recover.md`.
+
+What this section does **not** claim:
+
+- **No real card was written, and no board booted.** Every write above went to a loop device.
+- **macOS is not documented.** No macOS host here, no macOS line in the lab tree, and the tool's
+  checks read `/sys` and `/proc`; `docs/write-and-recover.md` §4 says so instead of inventing a `dd`
+  recipe nobody has run.
+- **No boot-order claim.** "SD before eMMC" is not in the lab tree (0 grep hits); what *is* there is
+  that the BootROM boots from the card (`uconsole-r01-arch/docs/design-image.md:85-86`) and that the
+  root filesystem is `/dev/mmcblk0p4` on it (`uconsole-r01-arch/docs/00-status.md:12`).
+- **No stall watchdog.** The lab's `14cd:1212` reader stalls for minutes mid-transfer; the lab's
+  `uconsole-r01-arch/scripts/flash.sh:5-14` watches and retries, and is the right script for it.
+
 ## What this run proves — and what it does not
 
 `scripts/verify-image.sh` on `out/uconsole-r01-arch-7.3.5-r01.1.img`
@@ -169,8 +236,11 @@ What that does **not** prove, and what nobody should read into it:
 | `parts/units.sh` | which units the image enables, and which must stay off (D20) |
 | `scripts/make-image.sh` | `make image`: verify inputs → boot.scr → dtb → table → region → filesystems → p3/p4 → manifest |
 | `scripts/verify-image.sh` | the verifier: rows over the built file, `out/verify-*.txt` |
-| `tests/run-tests.sh`, `tests/p3-stray-test.sh` | the failure-side tests |
-| `docs/flash.md`, `docs/recovery.md`, `docs/boot-chain.md` | flash, recovery, and the four boot-chain invariants — R4b |
+| `scripts/write-image.sh` | the writer: digest, whole-disk, unmounted, non-system, removable — then dd, then re-read the first MiB and the table |
+| `scripts/mk-card.sh` | the recovery writer: refuses a TESTBED image, records the card, prints the recovery checklist |
+| `tests/run-tests.sh`, `tests/p3-stray-test.sh`, `tests/write-image-test.sh` | the failure-side tests |
+| `docs/write-and-recover.md` | writing on Linux, verifying, boot order (what is and is not established), boot failure steps — R4c |
+| `docs/flash.md`, `docs/recovery.md`, `docs/boot-chain.md` | not written: R4c put the flash/recovery procedure in `docs/write-and-recover.md`; the four boot-chain invariants are still unclaimed |
 | `--distro` switch | stub only (X2): shaped for, not built |
 
 ## What this repo must never contain (§2.4, enforced by `lint`)

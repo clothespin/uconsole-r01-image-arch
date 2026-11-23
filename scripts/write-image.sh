@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+# write-image — put a built image on a removable disk, after proving it is the right image.
+#
+#   scripts/write-image.sh --target /dev/sdX --yes [options]
+#
+#   --image PATH    the .img to write (default: the newest out/*.img, and it says which)
+#   --sums PATH     the SHA256SUMS to check it against (default: <image dir>/SHA256SUMS)
+#   --target DEV    the whole disk to write, e.g. /dev/sdb or /dev/mmcblk0
+#   --yes           required for a real write; without it the tool qualifies and stops
+#   --dry-run       qualify everything, print every command it would run, run none of them
+#
+# This is the dangerous half of this repo, so every rule is checked before a byte is written and
+# every refusal prints the value it judged:
+#
+#   1. The image must be the one a SHA256SUMS *next to it* names, and that digest must match the
+#      file's. The name is not a rule: a release image and a TESTBED-… image go through the same
+#      tool, and a name SHA256SUMS does not list is refused by the digest check, not by a pattern.
+#   2. The target must be a whole disk — not a partition of one (a card is written as /dev/sdb,
+#      never /dev/sdb1), not mounted, not swap, not the disk this host is running from, and
+#      removable per /sys/block/<dev>/removable. There is no override for the running-system
+#      check, and none for a partition: the answer there is the whole disk or nothing.
+#   3. No write without --yes. dd is never handed a device this script did not classify itself.
+#
+# After writing it re-reads the target: the first MiB with O_DIRECT (so the bytes come from the
+# device, not the page cache) and the partition table with sfdisk, printing both sides of each
+# comparison. Exit 1 if either differs.
+#
+# exit 0 wrote and verified (or printed the --dry-run plan); 3 refused, nothing written;
+# 2 the tool could not run at all; 1 written but the read-back did not match.
+#
+# A TESTBED-… image carries lab credentials (a captured root password hash, /root/.ssh, two iwd
+# profiles). Writing it to a card is a lab operation; the warning is printed before anything else.
+set -uo pipefail
+
+prog=write-image
+
+die() { printf '%s: FATAL: %s\n' "$prog" "$*" >&2; exit 2; }
+refuse() { printf '%s: REFUSED %s: %s\n' "$prog" "$1" "$2" >&2; exit 3; }
+fail() { printf '%s: FAIL %s: %s\n' "$prog" "$1" "$2" >&2; exit 1; }
+say() { printf '%s\n' "$*"; }
+
+usage() {
+	cat >&2 <<'EOF'
+usage: write-image.sh --target /dev/sdX [--yes] [--image PATH] [--sums PATH] [--dry-run]
+
+  --image PATH   image to write (default: newest out/*.img)
+  --sums PATH    SHA256SUMS to check it against (default: <image dir>/SHA256SUMS)
+  --target DEV   whole disk to write (e.g. /dev/sdb, /dev/mmcblk0)
+  --yes          required for a real write
+  --dry-run      print every command, run none (the digest is still checked: it is a read)
+EOF
+}
+
+image="" sums="" target="" yes=0 dry_run=0
+while [ $# -gt 0 ]; do
+	case $1 in
+		--image|--sums|--target)
+			[ $# -ge 2 ] || { usage; die "$1 needs a value"; }
+			case $1 in
+				--image) image=$2 ;;
+				--sums) sums=$2 ;;
+				--target) target=$2 ;;
+			esac
+			shift 2
+			;;
+		--yes) yes=1; shift ;;
+		--dry-run) dry_run=1; shift ;;
+		-h|--help) usage; exit 0 ;;
+		*) usage; die "unknown argument: $1" ;;
+	esac
+done
+[ -n "$target" ] || { usage; die "no --target"; }
+
+# --- the image, and the digest that decides whether it may be written -----------------------------
+
+if [ -z "$image" ]; then
+	repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+	image=$(ls -t "$repo"/out/*.img 2>/dev/null | head -1)
+	[ -n "$image" ] || die "no --image and no out/*.img to default to"
+	say "$prog: image (newest in out/): $image"
+fi
+[ -f "$image" ] || refuse image-missing "no such file: $image"
+img_name=${image##*/}
+img_dir=${image%/*}
+[ "$img_dir" = "$image" ] && img_dir=.
+img_bytes=$(stat -c %s -- "$image" 2>/dev/null) || die "cannot stat $image"
+
+# The warning comes first, so it is on screen even when a later check refuses.
+case $img_name in
+TESTBED-*)
+	printf '%s\n' \
+		"!! TESTBED IMAGE — $img_name carries lab credentials (captured root password hash," \
+		"!! /root/.ssh, two iwd profiles). It must never be published, shared, or handed to" \
+		"!! anyone, and this card must not leave the lab. Lab operation only." >&2
+	;;
+esac
+
+if [ -z "$sums" ]; then
+	for candidate in "$img_dir/SHA256SUMS" "$image.sha256"; do
+		if [ -f "$candidate" ]; then sums=$candidate; break; fi
+	done
+	[ -n "$sums" ] || refuse sums-missing \
+		"no SHA256SUMS next to $image (looked for $img_dir/SHA256SUMS and $image.sha256); a write needs a digest to compare, so there is nothing to check this image against"
+fi
+[ -f "$sums" ] || refuse sums-missing "no such file: $sums"
+
+want=$(awk -v n="$img_name" '{ f = $2; sub(/^\*/, "", f); if (f == n) { print $1; exit } }' "$sums")
+[ -n "$want" ] || refuse sums-no-entry "$sums has no entry for $img_name"
+
+say "$prog: hashing $image ($((img_bytes / 1048576)) MiB) — read-only, and the check that decides"
+got=$(sha256sum -- "$image" | cut -d' ' -f1) || die "sha256sum failed on $image"
+if [ "$got" != "$want" ]; then
+	refuse sums-mismatch "digest mismatch for $img_name: $sums says $want, the file has $got"
+fi
+say "$prog: digest  $got  matches $sums"
+
+# --- the target ----------------------------------------------------------------------------------
+
+tname=${target##*/}
+[ -e "$target" ] || refuse target-missing "no such device: $target"
+if [ ! -b "$target" ]; then
+	kind=$(stat -c %F -- "$target" 2>/dev/null || echo unknown)
+	refuse target-not-block "$target is a $kind, not a block device"
+fi
+
+# whole disk: a partition name is a refusal, not a wish to be confirmed
+parent_disk() { # /sys/class/block/<partition> -> the whole-disk name
+	local dir
+	dir=$(dirname "$(realpath -e "/sys/class/block/$1" 2>/dev/null)") || return 1
+	basename "$dir"
+}
+if [ -e "/sys/class/block/$tname/partition" ]; then
+	partno=$(cat "/sys/class/block/$tname/partition")
+	disk=$(parent_disk "$tname") || disk=?
+	refuse target-partition "$target is partition $partno of $disk; a card is written as a whole disk ($disk), never as one of its partitions"
+fi
+if [ ! -e "/sys/block/$tname" ]; then
+	case $tname in
+		sd[a-z]*|nvme[0-9]*n[0-9]*|mmcblk[0-9]*|loop[0-9]*|vd[a-z]*) : ;;
+		*) refuse target-not-whole-disk "cannot classify $target as a whole disk (no /sys/block/$tname)" ;;
+	esac
+fi
+
+if [ "$(realpath -e -- "$target")" = "$(realpath -e -- "$image")" ]; then
+	refuse target-is-image "$target is the image being written"
+fi
+
+if [ "$(id -u)" = 0 ]; then SUDO=""; else SUDO=${SUDO:-sudo -n}; fi
+$SUDO true 2>/dev/null || die "writing needs root (dd/blockdev) and '$SUDO' is not available"
+
+# the disk this host is running from — first, because it is the refusal with no override, and it
+# explains the mount that would otherwise be reported as merely "mounted". Only the boot-critical
+# mountpoints count: a loop device mounted on a scratch directory is not this host's root disk.
+system_disk_of() { # <mountpoint> -> whole-disk name, or nothing when it is not a block device
+	local src sname
+	src=$(findmnt -n -o SOURCE --target "$1" 2>/dev/null) || return 0
+	case $src in /dev/*) : ;; *) return 0 ;; esac
+	sname=${src##*/}
+	if [ -e "/sys/class/block/$sname/partition" ]; then parent_disk "$sname"; else printf '%s\n' "$sname"; fi
+}
+system_mnts=""
+for sys_mnt in / /boot /usr /var /home; do
+	[ -d "$sys_mnt" ] || continue
+	[ "$(system_disk_of "$sys_mnt")" = "$tname" ] && system_mnts="$system_mnts $sys_mnt"
+done
+if [ -n "$system_mnts" ]; then
+	refuse target-system-disk "$target is the disk this host is running from (it carries$system_mnts); there is no override for this one"
+fi
+
+# mounted, or an active swap device — checked over the disk *and* every partition of it
+devs=$(cat "/sys/class/block/$tname/dev" 2>/dev/null)
+for p in /sys/class/block/"$tname"/"$tname"*/dev; do
+	[ -f "$p" ] && devs="$devs $(cat "$p")"
+done
+for id in $devs; do
+	mnt=$(awk -v id="$id" '$3 == id { print $5; exit }' /proc/self/mountinfo 2>/dev/null)
+	[ -n "$mnt" ] && refuse target-mounted "$target ($id) is mounted on $mnt; unmount it first"
+done
+if awk -v t="$target" '$1 == t || $1 ~ ("^" t "p?[0-9]+$") { found = 1 } END { exit !found }' /proc/swaps 2>/dev/null; then
+	refuse target-mounted "$target (or a partition of it) is an active swap device; swapoff it first"
+fi
+
+target_bytes=$($SUDO blockdev --getsize64 "$target" 2>/dev/null) || die "cannot read the size of $target (blockdev --getsize64)"
+if [ "$target_bytes" -lt "$img_bytes" ]; then
+	refuse target-too-small "$target holds $target_bytes B, the image is $img_bytes B; this would write a truncated card"
+fi
+
+# removable: /sys/block/<dev>/removable, and the device's model when the driver offers one. A loop
+# device is a file, not a disk — nothing can be lost by writing one, so it counts as removable.
+rem=$(cat "/sys/block/$tname/removable" 2>/dev/null)
+model=$(cat "/sys/block/$tname/device/model" 2>/dev/null)
+case $tname in
+loop*) rem=1; model=${model:-a loop device (a file, not a disk)} ;;
+esac
+say "$prog: target $target  whole disk $tname, removable=${rem:-unknown}, model=${model:-unknown}, $((target_bytes / 1048576)) MiB"
+if [ "${rem:-}" != 1 ]; then
+	refuse target-not-removable "$target reports removable=${rem:-unknown} (model ${model:-unknown}): this tool only writes removable media, and refuses to guess about fixed disks"
+fi
+
+# --- what is about to happen ---------------------------------------------------------------------
+
+say "$prog: will write $img_name -> $target, destroying whatever is on $target"
+if [ "$dry_run" != 1 ] && [ "$yes" != 1 ]; then
+	refuse no-confirm "not writing without --yes (nothing has been written); --dry-run prints the plan instead"
+fi
+
+scratch=${UC_R01_SCRATCH:-$HOME/projects/.scratch}
+mkdir -p "$scratch" || die "cannot create scratch dir $scratch"
+WORK=$(mktemp -d "$scratch/write-image-$(date +%Y%m%d-%H%M%S)-XXXX") || die "mktemp failed"
+trap 'rm -rf "$WORK"' EXIT
+
+# run: print the command shell-quoted, then run it — unless this is a dry run, where it only prints.
+run() {
+	printf '+'
+	printf ' %q' "$@"
+	printf '\n'
+	[ "$dry_run" = 1 ] && return 0
+	"$@"
+}
+
+# run_sh: the same for a command that needs a redirection, composed at the call site with %q.
+run_sh() {
+	printf '+ %s\n' "$1"
+	[ "$dry_run" = 1 ] && return 0
+	sh -c "$1"
+}
+
+# --- write ---------------------------------------------------------------------------------------
+
+# dd with conv=fsync, not a guessed device: $target has been through every check above.
+run $SUDO dd if="$image" of="$target" bs=4M conv=fsync status=progress
+run $SUDO blockdev --flushbufs "$target"
+
+# --- verify: re-read the target -------------------------------------------------------------------
+
+head_bytes=1048576
+run $SUDO dd if="$target" of="$WORK/target-head" bs=1M count=1 iflag=direct status=none
+run_sh "head -c $head_bytes $(printf %q "$image") > $(printf %q "$WORK/image-head")"
+run_sh "$SUDO sfdisk -d $(printf %q "$target") > $(printf %q "$WORK/target.table")"
+run_sh "sfdisk -d $(printf %q "$image") > $(printf %q "$WORK/image.table")"
+
+if [ "$dry_run" = 1 ]; then
+	say "$prog: dry run — nothing written, nothing read back; $target untouched"
+	exit 0
+fi
+
+# normalise both tables: drop the '# partition table of …' header sfdisk may print and the device
+# name, keep slot/start/size/type/bootable. Same shape as parts/layout.sh's layout_actual().
+normalise_table() {
+	awk '
+		/^device:/ { next }
+		/^#/ { next }
+		/ : / {
+			name = $1
+			slot = name
+			sub(/^.*[^0-9]/, "", slot)
+			$1 = "slot" slot
+		}
+		{ print }
+	' "$1"
+}
+
+status=0
+target_head=$(sha256sum "$WORK/target-head" | cut -d' ' -f1)
+image_head=$(sha256sum "$WORK/image-head" | cut -d' ' -f1)
+say "$prog: compared the first $head_bytes B of the target with the image (dd iflag=direct, so these bytes came from the device)"
+say "  image  first $head_bytes B  $image_head"
+say "  target first $head_bytes B  $target_head"
+if [ "$target_head" = "$image_head" ]; then
+	say "  -> equal"
+else
+	say "  -> DIFFERS"
+	status=1
+fi
+
+normalise_table "$WORK/target.table" > "$WORK/target.norm"
+normalise_table "$WORK/image.table" > "$WORK/image.norm"
+say "$prog: compared the partition table (sfdisk -d, device names stripped to slot numbers)"
+say "  target  image"
+paste -d'|' "$WORK/target.norm" "$WORK/image.norm" | awk -F'|' '{ printf "  %-58s %s\n", $1, $2 }'
+if cmp -s "$WORK/target.norm" "$WORK/image.norm"; then
+	say "  -> identical"
+else
+	say "  -> DIFFERS"
+	diff -u "$WORK/image.norm" "$WORK/target.norm" | sed 's/^/     /'
+	status=1
+fi
+
+if [ "$status" != 0 ]; then
+	fail readback "the target does not hold the image that was written; do not boot it — re-run the write"
+fi
+say "$prog: WROTE and VERIFIED $target <- $img_name ($((img_bytes / 1048576)) MiB)"
+case $img_name in
+TESTBED-*) say "$prog: reminder — this card holds a TESTBED image: lab credentials, never published, never shared" ;;
+esac
