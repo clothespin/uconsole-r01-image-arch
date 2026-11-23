@@ -488,6 +488,24 @@ $SUDO mkdir -p "$WORK/mnt/p4/usr/lib/uconsole-r01"
 printf '%s\n' "$kernel_ver" | $SUDO tee "$WORK/mnt/p4/usr/lib/uconsole-r01/kernel-version" >/dev/null
 $SUDO chmod 644 "$WORK/mnt/p4/usr/lib/uconsole-r01/kernel-version"
 
+# The telnet remote shell is stripped out of whatever tree p4 was built on, and then asserted gone.
+# It is in the captured card rootfs with telnetd.service enabled (busybox `telnetd -F -p 2323 -l
+# /bin/login`), which is an unauthenticated root shell — reaching port 2323 was equivalent to root
+# (uconsole-r01-arch docs/07-traps.md #98). The device lost it by hand on 2026-11-21; an image built
+# from a tree that still enables it would put it back on the network, so this is a gate, not a note.
+# parts/units.sh's units_telnet_enablement() is the same lookup verify-image.sh judges p4 with.
+telnet_links=$(units_telnet_enablement "$WORK/mnt/p4")
+if [ -n "$telnet_links" ]; then
+	while read -r link; do
+		[ -n "$link" ] || continue
+		$SUDO rm -f -- "$link"
+		note "removed ${link#"$WORK/mnt/p4"} (telnet is never enabled: docs/07-traps.md #98)"
+	done <<< "$telnet_links"
+fi
+telnet_left=$(units_telnet_enablement "$WORK/mnt/p4")
+[ -z "$telnet_left" ] || die "a telnet unit is still enabled in the image (docs/07-traps.md #98): $telnet_left"
+note "telnet not enabled: no $R01_UNITS_TELNET_GLOB enablement symlink left in p4"
+
 # Enablement, from parts/units.sh — the same list verify-image.sh re-reads out of the image.
 for spec in $R01_UNITS_ENABLED; do
 	unit=${spec%%:*}

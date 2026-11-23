@@ -37,3 +37,35 @@ uconsole-gnss-accept.timer
 uconsole-battery-log.timer
 uconsole-selftest.service
 '
+
+# The telnet remote shell: never enabled, whatever tree the build lays into p4. It is not one of the
+# units above because this repo does not install it — the captured card rootfs does, and so would any
+# base rootfs that came off a card provisioned before 2026-11-21. `busybox telnetd -F -p 2323 -l
+# /bin/login` needs no credentials: reaching port 2323 was equivalent to root
+# (uconsole-r01-arch docs/07-traps.md #98; removed from the device by hand). Matched as a family so a
+# telnet.socket or a differently named telnet unit is covered too.
+R01_UNITS_TELNET_GLOB='telnet*'
+
+# Every enablement symlink in rootfs $1, one path per line: an enabled unit is a symlink inside a
+# <target>.wants/.requires/.upholds directory. Read as the caller — the directories are
+# world-readable, and make-image.sh removes root-owned paths itself.
+units_enablement() { # <rootfs>
+	local root=$1 dir link
+	for dir in "$root/etc/systemd/system" "$root/usr/lib/systemd/system"; do
+		for link in "$dir"/*.wants "$dir"/*.requires "$dir"/*.upholds; do
+			[ -d "$link" ] || continue
+			find "$link" -maxdepth 1 -type l -print
+		done
+	done
+}
+
+# The telnet ones of those. The build strips p4 with this and then asserts nothing is left; the
+# verifier judges p4 with it, so the rule cannot be spelled two ways.
+units_telnet_enablement() { # <rootfs>
+	local link
+	units_enablement "$1" | while read -r link; do
+		case ${link##*/} in
+			$R01_UNITS_TELNET_GLOB) printf '%s\n' "$link" ;;
+		esac
+	done
+}

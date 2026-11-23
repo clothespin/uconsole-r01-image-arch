@@ -293,6 +293,25 @@ mk_kern=$(sha256sum "$WORK/pkg/usr/lib/modules/$kv/vmlinuz" | cut -d' ' -f1)
 p3_kern=$(sha256sum "$p3/vmlinuz-$kv" | cut -d' ' -f1)
 check p3-kernel "$mk_kern" "$p3_kern" "vmlinuz-$kv, $(stat -c %s "$p3/vmlinuz-$kv") bytes"
 
+# ...and that it is a bootable RISC-V Image, not merely the file the package happened to carry. Both
+# sides of `p3-kernel` can be wrong together: pkgrel 1 shipped `make image_name`, which is Image.gz
+# when CONFIG_KERNEL_GZIP is set, so p3 got a gzip stream that hashed identical to the package's
+# vmlinuz and passed that row. u-boot then ran `booti ${kernel_addr_r} - ${fdt_addr_r}` (parts/boot.cmd)
+# and RISC-V booti does not decompress: it jumped into a gzip header and the board printed nothing,
+# wrote nothing to p4 and never brought up its USB gadget (measured 2026-11-23, gzip -dc of the
+# installed file was a valid Image). The RISC-V Image header is magic "RISCV" at offset 0x30.
+kern_size=$(stat -c %s "$p3/vmlinuz-$kv")
+# od, not strings/grep: this reads the bytes at a fixed offset and nothing else.
+head2=$(dd if="$p3/vmlinuz-$kv" bs=1 count=2 status=none | od -An -tx1 | tr -d ' \n')
+magic=$(dd if="$p3/vmlinuz-$kv" bs=1 skip=48 count=5 status=none)
+if [ "$head2" = 1f8b ]; then
+	row FAIL p3-kernel-image "gzip stream at offset 0 (1f 8b): $kern_size bytes, sha256 $p3_kern — booti does not decompress it, p3 needs the raw arch/riscv/boot/Image"
+elif [ "$magic" = RISCV ]; then
+	row PASS p3-kernel-image "raw RISC-V Image: magic 'RISCV' at 0x30, $kern_size bytes, sha256 $p3_kern"
+else
+	row FAIL p3-kernel-image "neither a gzip stream nor a RISC-V Image (offset 0x30 is '$(printf '%s' "$magic" | tr -c '[:print:]' '.')', expected 'RISCV'): $kern_size bytes, sha256 $p3_kern"
+fi
+
 cmdline=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$repo/parts/cmdline")
 got_cmdline=$(dtc -I dtb -O dts "$p3/uconsole-r01.dtb" 2>/dev/null | sed -n 's/^[[:space:]]*bootargs = "\(.*\)";$/\1/p' | head -1)
 check p3-dtb-cmdline "$cmdline" "$got_cmdline" "uconsole-r01.dtb /chosen/bootargs"
@@ -487,6 +506,18 @@ if [ -z "$viol" ]; then
 	row PASS units-quiescent "$(printf '%s' "$R01_UNITS_NEVER_ENABLED" | wc -w) installed-and-off units (4G/GNSS/battery/selftest) have no enablement symlink"
 else
 	row FAIL units-quiescent "enabled but must be off (D20):$viol"
+fi
+# The telnet remote shell: never enabled, whichever tree p4 came from (parts/units.sh). On 2323 it
+# was an unauthenticated root shell — `busybox telnetd -F -p 2323 -l /bin/login`, no credentials
+# needed (uconsole-r01-arch docs/07-traps.md #98). The captured card rootfs enables it, so an image
+# built on that tree carried it until make-image.sh started stripping it; this is the row that would
+# have failed. Counted, not just searched: "none of N" can be re-read, "none" cannot.
+enabled_n=$(units_enablement "$p4" | wc -l | tr -d ' ')
+telnet_links=$(units_telnet_enablement "$p4")
+if [ -z "$telnet_links" ]; then
+	row PASS telnet-off "none of the $enabled_n enablement symlinks in p4 is $R01_UNITS_TELNET_GLOB (<target>.wants/.requires/.upholds under /etc/systemd/system and /usr/lib/systemd/system)"
+else
+	row FAIL telnet-off "enabled: $(printf '%s' "$telnet_links" | sed "s|^$p4||" | tr '\n' ' ')— an unauthenticated root shell on 2323 (docs/07-traps.md #98)"
 fi
 row INFO selftest-unit "$([ -f "$systemd/uconsole-selftest.service" ] && echo present || echo absent) (/usr/bin/uconsole-selftest ships from the overlay; it is not built yet)"
 

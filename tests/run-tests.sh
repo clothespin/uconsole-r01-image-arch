@@ -100,6 +100,15 @@ else
 	no "p3-stray-rule" "$(tail -2 "$WORK/p3-stray.log" | tr '\n' ' ')"
 fi
 
+# 9. the telnet rule (DS3 §4, docs/07-traps.md #98) in tests/units-test.sh: the lookup make-image.sh
+#    strips p4 with and verify-image.sh judges p4 by, on a fabricated tree. A lookup that matched
+#    nothing would strip nothing, pass every check and leave an unauthenticated root shell enabled.
+if "$repo/tests/units-test.sh" >"$WORK/units.log" 2>&1; then
+	ok "telnet-never-enabled" "$(grep -c '^PASS' "$WORK/units.log") assertions in tests/units-test.sh"
+else
+	no "telnet-never-enabled" "$(grep '^FAIL' "$WORK/units.log" | head -1)"
+fi
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ] || exit 1
