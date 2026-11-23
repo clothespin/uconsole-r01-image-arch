@@ -87,7 +87,7 @@ bsdtar -xf "$VENDOR/$TAYGA.tar.bz2" -C "$STAGE" 2>/dev/null || tar -xf "$VENDOR/
 (
 	cd "$STAGE/$TAYGA"
 	if ! ./configure --host=riscv64-unknown-linux-gnu --prefix=/usr --sysconfdir=/etc \
-		CFLAGS="-O2 -g -D_GNU_SOURCE" CC="$CC" >configure.out 2>&1; then
+		CFLAGS="-O2 -D_GNU_SOURCE -static" LDFLAGS="-static" CC="$CC" >configure.out 2>&1; then
 		tail -5 configure.out >&2
 		log=$(grep -n 'cannot create executables\|error:' config.log | head -3)
 		echo "config.log: $log" >&2
@@ -99,8 +99,16 @@ bsdtar -xf "$VENDOR/$TAYGA.tar.bz2" -C "$STAGE" 2>/dev/null || tar -xf "$VENDOR/
 )
 # tayga installs to sbin (it is a daemon); keep upstream's location and add a /usr/bin
 # symlink so callers that expect it on PATH as a normal user still find it.
+# Built -static on purpose: the project toolchain is C-SKY's, whose dynamic loader is
+# /lib/ld-linux-riscv64xthead-lp64d.so.1, while Arch RISC-V uses
+# /lib64/ld-linux-riscv64-lp64d.so.1.  A dynamically linked tayga dies on the card with
+# "cannot execute: required file not found" (measured 2026-11-23, r01.4 card).
 BIN=$(find "$STAGE/tayga-root" -type f -name tayga -perm -u+x | head -1)
 [ -n "$BIN" ] || { echo "tayga: binary not found after make install" >&2; exit 1; }
+if readelf -l "$BIN" 2>/dev/null | grep -q 'Requesting program interpreter'; then
+	echo "tayga: still dynamically linked - it will not run on Arch RISC-V" >&2
+	exit 1
+fi
 install -Dm755 "$BIN" "$STAGE/usr/sbin/tayga"
 ln -sf ../sbin/tayga "$STAGE/usr/bin/tayga"
 rm -rf "$STAGE/$TAYGA" "$STAGE/tayga-root"
