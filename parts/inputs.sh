@@ -20,14 +20,14 @@ INPUT_KERNEL_PKGVER=7.3.5.r01.4
 # rootfs-extras: file sets of the Arch packages the captured rootfs lacks (libgpiod,
 # libqmi, libmbim, iw, parted, gpsd, perl deps) plus tayga and clatd.  Built on the host by
 # scripts/build-rootfs-extras.sh; provenance in vendor/rootfs-extras.MANIFEST.
-INPUT_EXTRAS_SHA256=167f2afef111e8f0b155eb32fd119d0fe48af521bdfcc8161fefacb93b69e486
+INPUT_EXTRAS_SHA256=4a119a1d36e21f9f43dbb7f3ceb5ba154cf9709217ea2bbdcacc5820f4a1a432
 INPUT_KERNEL_PKG_SHA256=55da50b7e2c44c2e84c2a6eb096f61e06165e273def83085d8733a0854fbad6d
 
 # E3 — the rootfs overlay repo (R3). What is pinned is its shipped-file manifest: files.sha256 is
 # what `apply-overlay.sh` verifies before writing, and its own hash is what ties this build to one
 # version of that tree. The base Arch rootfs tarball E3 names does not exist yet (see README);
 # --rootfs accepts it when it does.
-INPUT_OVERLAY_MANIFEST_SHA256=a81b3ba3e2bb08348ef07b68350125bf9cbb04216656ed0c166ff32491b4c9fa
+INPUT_OVERLAY_MANIFEST_SHA256=f89cf48466423b515640134a004107c21b85287137db8a9ef6b65d59aabff380
 
 # D15 — the vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
 # pkg with an OpenSBI fork and U-Boot 2022.01. Not redistributed from this repo (§2.4, and .gitignore

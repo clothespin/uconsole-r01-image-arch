@@ -572,13 +572,30 @@ for c in ${R01_REQUIRED_COMMANDS:-gpioset gpioget qmicli iw partprobe gpsd gpspi
 done
 [ -z "$miss" ] || row FAIL required-commands "missing from the image:$miss"
 [ -n "$miss" ] || row PASS required-commands "every command the stack calls is present (gpioset qmicli iw partprobe gpsd clatd tayga kmscon nft)"
+
+# Presence of the command is not enough: gpsd was in the r01.4 image but died at
+# "libbluetooth.so.3: cannot open shared object file", so the whole GNSS pipeline was dead
+# while every file check passed (2026-11-23 23:00).  Check the shared libraries too.
+misslib=""
+for soname in libbluetooth.so.3 libgpiod.so.3 libqmi-glib.so.5 libmbim-glib.so.4 libgudev-1.0.so.0; do
+    # the mounted p4 is root-owned; find as the invoking user silently sees nothing
+    $SUDO find "$p4/usr/lib" "$p4/lib" -maxdepth 2 -name "$soname*" 2>/dev/null | grep -q . \
+        || misslib="$misslib $soname"
+done
+[ -z "$misslib" ] || row FAIL extras-sonames "not in the image:$misslib"
+[ -n "$misslib" ] || row PASS extras-sonames "vendored binaries' shared libraries present (bluez-libs, libgpiod, libqmi, libmbim, libgudev)"
 # The three defects the first r01.3 boot showed, each with a row so a regression cannot hide in a
 # boot log nobody reads: missing regulatory.db, a vendor module list for a BSP that is not running,
 # and the vendor display daemon left enabled.
+# regulatory.db has to be reachable at 1.9 s, before p4 is mounted, so the kernel embeds it
+# (CONFIG_EXTRA_FIRMWARE).  Accept either location, but require one of them to be real.
 if [ -f "$p4/usr/lib/firmware/regulatory.db" ]; then
-	row PASS firmware-regulatory "regulatory.db present ($(sha256sum "$p4/usr/lib/firmware/regulatory.db" | cut -c1-12))"
+	row PASS firmware-regulatory "regulatory.db in the rootfs ($(sha256sum "$p4/usr/lib/firmware/regulatory.db" | cut -c1-12))"
+elif [ -f "$p3/usr/lib/modules/"*/vmlinuz ] 2>/dev/null && \
+	grep -qa regulatory.db "$p3/usr/lib/modules/"*/vmlinuz 2>/dev/null; then
+	row PASS firmware-regulatory "regulatory.db embedded in the kernel image"
 else
-	row FAIL firmware-regulatory "usr/lib/firmware/regulatory.db missing: cfg80211 falls back to the world domain every boot"
+	row FAIL firmware-regulatory "regulatory.db neither in the rootfs nor embedded in the kernel: cfg80211 falls back to the world domain every boot"
 fi
 vl=""
 [ -f "$p4/etc/modules-load.d/20-uconsole-r01.conf" ] && vl="$vl modules-load:20-uconsole-r01"

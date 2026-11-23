@@ -38,6 +38,7 @@ libgudev-238-4-riscv64.pkg.tar.zst
 iw-6.17-1-riscv64.pkg.tar.zst
 parted-3.8-1-riscv64.pkg.tar.zst
 gpsd-3.27.5-1-riscv64.pkg.tar.zst
+bluez-libs-5.88-1-riscv64.pkg.tar.zst
 perl-net-ip-1.26-16-any.pkg.tar.zst
 perl-net-ipv6addr-1.02-6-any.pkg.tar.zst
 perl-io-socket-inet6-2.73-7-any.pkg.tar.zst

@@ -462,7 +462,7 @@ note "kernel package installed: usr/lib/modules/$kernel_ver"
 extras="$(dirname "$0")/../vendor/rootfs-extras.tar.zst"
 if [ -f "$extras" ]; then
 	got=$(sha256sum "$extras" | cut -d' ' -f1)
-	[ "$got" = "$INPUT_EXTRAS_SHA256" ] || fatal "rootfs extras sha256 $got != pinned $INPUT_EXTRAS_SHA256"
+	[ "$got" = "$INPUT_EXTRAS_SHA256" ] || die "rootfs extras sha256 $got != pinned $INPUT_EXTRAS_SHA256"
 	$SUDO tar --zstd -xf "$extras" --no-overwrite-dir -C "$WORK/mnt/p4"
 	note "rootfs extras installed: $(head -1 "$(dirname "$0")/../vendor/rootfs-extras.MANIFEST")"
 else
