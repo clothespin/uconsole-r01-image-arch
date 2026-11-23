@@ -510,11 +510,29 @@ note "telnet not enabled: no $R01_UNITS_TELNET_GLOB enablement symlink left in p
 for spec in $R01_UNITS_ENABLED; do
 	unit=${spec%%:*}
 	targets=$(printf '%s' "${spec#*:}" | tr ':' ' ')
+	# Resolve the unit file the way `systemctl enable` does.  An instantiated unit
+	# (serial-getty@ttyGS0.service) has no file of its own: its link must point at the
+	# template, or it is dangling and the unit never starts — measured 2026-11-23, the
+	# image shipped serial-getty@ttyGS0 -> /etc/systemd/system/serial-getty@ttyGS0.service
+	# (nonexistent) and the USB console had no login on it.
+	case $unit in
+	*@*) template="${unit%%@*}@.service" ;;
+	*)   template="" ;;
+	esac
+	if   [ -f "$WORK/mnt/p4/etc/systemd/system/$unit" ]; then
+		link=/etc/systemd/system/$unit
+	elif [ -f "$WORK/mnt/p4/usr/lib/systemd/system/$unit" ]; then
+		link=/usr/lib/systemd/system/$unit
+	elif [ -n "$template" ] && [ -f "$WORK/mnt/p4/usr/lib/systemd/system/$template" ]; then
+		link=/usr/lib/systemd/system/$template
+	else
+		die "$unit has no unit file in p4 (and no template); refusing to write a dangling enablement link"
+	fi
 	for target in $targets; do
 		$SUDO mkdir -p "$WORK/mnt/p4/etc/systemd/system/$target"
-		$SUDO ln -sfn "/etc/systemd/system/$unit" "$WORK/mnt/p4/etc/systemd/system/$target/$unit"
+		$SUDO ln -sfn "$link" "$WORK/mnt/p4/etc/systemd/system/$target/$unit"
 	done
-	note "enabled $unit -> ${targets}"
+	note "enabled $unit -> ${targets} ($link)"
 done
 # D20 is a gate, not a note: a symlink to any installed-and-off unit stops the build here.
 for unit in $R01_UNITS_NEVER_ENABLED; do

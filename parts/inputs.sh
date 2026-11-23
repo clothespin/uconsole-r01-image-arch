@@ -15,9 +15,9 @@
 # E2 — the kernel package, built and verified in uconsole-r01-kernel-arch (R2). The package name
 # spells the version with dots (pkgver) and the module directory with a hyphen (`uname -r`); both
 # spellings are pinned so neither can drift on its own.
-INPUT_KERNEL_VERSION=7.3.5-r01.2
-INPUT_KERNEL_PKGVER=7.3.5.r01.2
-INPUT_KERNEL_PKG_SHA256=01a642ce45798d2d3d7ee391b13ffe8a174bbb6ac0deba85ab470d33427f8f09
+INPUT_KERNEL_VERSION=7.3.5-r01.3
+INPUT_KERNEL_PKGVER=7.3.5.r01.3
+INPUT_KERNEL_PKG_SHA256=eb22a1284757127f3e80c46fdbc76602759e38ddd1f49e2be2e4d6825afe12ff
 
 # E3 — the rootfs overlay repo (R3). What is pinned is its shipped-file manifest: files.sha256 is
 # what `apply-overlay.sh` verifies before writing, and its own hash is what ties this build to one

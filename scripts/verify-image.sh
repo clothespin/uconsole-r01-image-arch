@@ -490,9 +490,27 @@ systemd=$p4/etc/systemd/system
 miss=""
 for spec in $R01_UNITS_ENABLED; do
 	unit=${spec%%:*}
-	[ -f "$systemd/$unit" ] || miss="$miss $unit(missing)"
+	# An instantiated unit (serial-getty@ttyGS0.service) has no file of its own: its link
+	# must point at the @-template.  Requiring a file here was wrong and made the row fail
+	# on a correct image (2026-11-23).
+	case $unit in
+	*@*) : ;;
+	*)   [ -f "$systemd/$unit" ] || miss="$miss $unit(missing)" ;;
+	esac
 	for target in $(printf '%s' "${spec#*:}" | tr ':' ' '); do
-		[ -L "$systemd/$target/$unit" ] || miss="$miss $unit(not-in-$target)"
+		link="$systemd/$target/$unit"
+		if [ ! -L "$link" ]; then
+			miss="$miss $unit(not-in-$target)"
+			continue
+		fi
+		# Follow the link inside the image, not on the host: an absolute
+		# /usr/lib/systemd/system/... target would otherwise be checked against the host.
+		dst=$(readlink "$link")
+		case $dst in
+		/*) resolve="$p4$dst" ;;
+		*)  resolve="$(dirname "$link")/$dst" ;;
+		esac
+		[ -e "$resolve" ] || miss="$miss $unit(dangling->$dst)"
 	done
 done
 [ -z "$miss" ] || row FAIL units-enabled "incomplete:$miss"

@@ -13,10 +13,17 @@
 # not listed: their enablement is that tree's, and verify-image.sh reports it as SKIP when it is
 # absent. uconsole-firstboot.service has no target in DS3 §4 row 3; multi-user is the first point
 # at which p2 is mountable and sshd is already up, which is all the row needs.
+# The USB gadget console (ttyGS0) is the recovery path when neither the network nor
+# the display is up: measured 2026-11-23 on the first r01.2 card, which booted with a
+# dead wlan0 and no way in, because the capture carried serial-getty@ttyS0 and
+# getty@tty1 but not ttyGS0.  DS3 §4 row 3 names tty1; this adds the gadget.
+# (Comments must stay outside the quoted list: the parser reads every non-empty line
+# as `unit:dirs`, so a comment inside it becomes a unit named after each word.)
 R01_UNITS_ENABLED='
 uconsole-grow-rootfs.service:sysinit.target.wants
 ssh-host-keys.service:multi-user.target.wants:sshd.service.requires
 uconsole-firstboot.service:multi-user.target.wants
+serial-getty@ttyGS0.service:getty.target.wants
 '
 
 # Installed-and-off. Every 4G/GNSS/battery unit the lab disables (DS3 §4, the list in
