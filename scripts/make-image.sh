@@ -483,8 +483,8 @@ EOF
 # Vendor leftovers in the captured tree: a module list for a BSP that is not running, and a unit
 # whose daemon does not exist here (journal: "Failed to find module 'disp'" / devterm-...-daemon failed).
 $SUDO rm -f "$WORK/mnt/p4/etc/modules-load.d/20-uconsole-r01.conf"
-$SUDO mkdir -p "$WORK/mnt/p4/etc/systemd/system"
-$SUDO ln -sfn /dev/null "$WORK/mnt/p4/etc/systemd/system/devterm-r01-dispfd-daemon.service"
+$SUDO rm -f "$WORK/mnt/p4/etc/systemd/system/devterm-r01-dispfd-daemon.service"
+$SUDO find "$WORK/mnt/p4/etc/systemd/system" -name 'devterm-r01-dispfd-daemon.service' -delete 2>/dev/null || true
 # cfg80211 loads this from /usr/lib/firmware; without it every boot logs "failed to load regulatory.db"
 # and the stack falls back to the world domain. Vendored and checksummed like the kernel firmware.
 ( cd "$repo/firmware" && sha256sum -c SHA256SUMS ) || die "vendored regulatory.db does not match SHA256SUMS"

@@ -15,15 +15,15 @@
 # E2 — the kernel package, built and verified in uconsole-r01-kernel-arch (R2). The package name
 # spells the version with dots (pkgver) and the module directory with a hyphen (`uname -r`); both
 # spellings are pinned so neither can drift on its own.
-INPUT_KERNEL_VERSION=7.3.5-r01.3
-INPUT_KERNEL_PKGVER=7.3.5.r01.3
-INPUT_KERNEL_PKG_SHA256=eb22a1284757127f3e80c46fdbc76602759e38ddd1f49e2be2e4d6825afe12ff
+INPUT_KERNEL_VERSION=7.3.5-r01.4
+INPUT_KERNEL_PKGVER=7.3.5.r01.4
+INPUT_KERNEL_PKG_SHA256=55da50b7e2c44c2e84c2a6eb096f61e06165e273def83085d8733a0854fbad6d
 
 # E3 — the rootfs overlay repo (R3). What is pinned is its shipped-file manifest: files.sha256 is
 # what `apply-overlay.sh` verifies before writing, and its own hash is what ties this build to one
 # version of that tree. The base Arch rootfs tarball E3 names does not exist yet (see README);
 # --rootfs accepts it when it does.
-INPUT_OVERLAY_MANIFEST_SHA256=66bfdd0fa9ba4d0724f22dcf104808ee958f69fab46d2af9ac612c0c94cf2528
+INPUT_OVERLAY_MANIFEST_SHA256=d45b6d26de740e0e89c034905a42e65c6d71ab5bb38e2d6a7c8d22a8292da98e
 
 # D15 — the vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
 # pkg with an OpenSBI fork and U-Boot 2022.01. Not redistributed from this repo (§2.4, and .gitignore

@@ -535,9 +535,8 @@ else
 fi
 vl=""
 [ -f "$p4/etc/modules-load.d/20-uconsole-r01.conf" ] && vl="$vl modules-load:20-uconsole-r01"
-if [ -e "$p4/etc/systemd/system/devterm-r01-dispfd-daemon.service" ] && \
-   [ "$(readlink "$p4/etc/systemd/system/devterm-r01-dispfd-daemon.service")" != /dev/null ]; then
-	vl="$vl devterm-r01-dispfd-daemon(enabled)"
+if find "$p4/etc/systemd/system" -name 'devterm-r01-dispfd-daemon.service' 2>/dev/null | grep -q .; then
+	vl="$vl devterm-r01-dispfd-daemon(present)"
 fi
 if [ -z "$vl" ]; then
 	row PASS vendor-leftovers "no vendor module list, vendor display daemon masked"
