@@ -10,7 +10,10 @@
 # shape as the contract's selftest (§5), so a green run can be re-read rather than believed.
 #
 # exit 0 only when FAIL=0. SKIP is a row that this image cannot answer (no base rootfs, no
-# hardware) and never fails a run; that is the contract's own rule, not a convenience.
+# hardware) and never fails a run; that is the contract's own rule, not a convenience. An image
+# built with make-image.sh --testbed-base carries /TESTBED-IMAGE and a base rootfs, so the rows that
+# are SKIP on the release path (etc-shadow, base-rootfs) are judged here instead — and the mode's
+# own contradictions (a marker without a rootfs, a rootfs without a marker) are FAILs of their own.
 #
 # options mirror make-image.sh: --kernel-pkg --overlay-repo --bootloader --no-bootloader
 # --dtb-variant --scratch. Reads the image read-only; needs root for losetup/mount/dumpe2fs.
@@ -38,6 +41,37 @@ row() { # <PASS|FAIL|SKIP> <name> <evidence>
 }
 check() { # <name> <expected> <actual> [context] — one PASS/FAIL from one comparison
 	if [ "$2" = "$3" ]; then row PASS "$1" "$3"; else row FAIL "$1" "expected $2, found $3${4:+ ($4)}"; fi
+}
+
+# Resolve a symlink chain *inside* a mounted rootfs. A rootfs' links are absolute ('/usr/bin'), so
+# readlink -f would follow them out of the tree and judge this host instead of the image.
+norm_path() { # /a/b/../c -> /a/c, textually; no filesystem access
+	local out="" c
+	# splitting on / is the point (SC2086)
+	# shellcheck disable=SC2086
+	for c in $(printf '%s' "$1" | tr '/' ' '); do
+		case "$c" in
+			''|.) ;;
+			..) out=${out%/*} ;;
+			*) out=$out/$c ;;
+		esac
+	done
+	printf '%s\n' "${out:-/}"
+}
+resolve_in_tree() { # <tree> <absolute path> -> the path inside <tree>, or return 1
+	local tree=$1 p hops=0 t
+	p=$(norm_path "$2")
+	while [ "$hops" -lt 40 ] && [ -L "$tree$p" ]; do
+		t=$(readlink -- "$tree$p") || return 1
+		case "$t" in
+			/*) p=$t ;;
+			*) p=$(dirname -- "$p")/$t ;;
+		esac
+		p=$(norm_path "$p")
+		hops=$((hops + 1))
+	done
+	[ -e "$tree$p" ] || return 1
+	printf '%s\n' "$p"
 }
 
 kernel_pkg=$(input_default_kernel_pkg)
@@ -129,6 +163,97 @@ $SUDO mount -o ro "${L}p3" "$WORK/mnt/p3" || die "cannot mount p3 read-only"
 $SUDO mount -o ro "${L}p4" "$WORK/mnt/p4" || die "cannot mount p4 read-only"
 p3=$WORK/mnt/p3 p4=$WORK/mnt/p4
 
+# --- 3a. is this a testbed image, and does p4 hold a rootfs at all? -----------------------------
+# Both answers are read off the file (the marker make-image.sh writes, the tree that is there), not
+# from how the verifier was called: the image states its own status and this reads it back.
+img_name=$(basename "$img")
+case "$img_name" in TESTBED-*) named_testbed=1 ;; *) named_testbed=0 ;; esac
+testbed=0 has_base=0
+[ -f "$p4/etc/shadow" ] || [ -f "$p4/usr/lib/systemd/system/sshd.service" ] && has_base=1
+if [ -f "$p4/TESTBED-IMAGE" ]; then
+	testbed=1
+	marker_built=$($SUDO sed -n 's/^built  *//p' "$p4/TESTBED-IMAGE" | head -1)
+	marker_base=$($SUDO sed -n 's/^base tree  *//p' "$p4/TESTBED-IMAGE" | head -1)
+	row INFO testbed-marker "/TESTBED-IMAGE present: built ${marker_built:-?}, base tree ${marker_base:-?} — not a release, must never be published"
+	[ "$named_testbed" = 1 ] || row FAIL testbed-artefact-name "carries /TESTBED-IMAGE but is named $img_name; a testbed image is named TESTBED-uconsole-r01-arch-<ver>.img"
+elif [ "$named_testbed" = 1 ]; then
+	row FAIL testbed-marker "named $img_name but has no /TESTBED-IMAGE; the marker is what makes the file state its own status"
+else
+	row INFO testbed-marker "absent: a release-path image (/TESTBED-IMAGE is written only by make-image.sh --testbed-base)"
+fi
+
+# --- 3b. the base rootfs: rows that only an image with one can answer ---------------------------
+# These are the rows the release path SKIPs while E3's base tarball is unpublished. With a tree in
+# p4 they are judged, and a tree that is a captured card rootfs is judged as what it is: DS3 §7
+# wants root locked and no cpi password, and a capture has both, so those rows FAIL and say why.
+if [ "$testbed" = 1 ] && [ "$has_base" = 0 ]; then
+	row FAIL testbed-base "a TESTBED image must carry the rootfs it was built around, and p4 has none"
+fi
+if [ "$has_base" = 1 ]; then
+	init_path=$(resolve_in_tree "$p4" /sbin/init)
+	if [ -n "${init_path:-}" ] && $SUDO test -x "$p4$init_path"; then
+		row PASS sbin-init "/sbin/init -> $init_path, $($SUDO stat -c '%A %s bytes' "$p4$init_path")"
+	elif [ -n "${init_path:-}" ]; then
+		row FAIL sbin-init "/sbin/init -> $init_path exists but is not executable ($($SUDO stat -c '%A' "$p4$init_path"))"
+	else
+		row FAIL sbin-init "/sbin/init does not resolve to a file in p4: the image has nothing to exec as PID 1"
+	fi
+
+	if [ -f "$p4/etc/shadow" ]; then
+		shadow_mode=$($SUDO stat -c '%a' "$p4/etc/shadow")
+		# shellcheck disable=SC2016
+		rootfield=$($SUDO awk -F: '$1=="root"{print $2}' "$p4/etc/shadow")
+		case "$rootfield" in
+			'') row FAIL etc-shadow "present (mode $shadow_mode) but has no root line" ;;
+			'!'*|'*'*) row PASS etc-shadow "present (mode $shadow_mode), root field '$rootfield' — locked, as DS3 §7 wants" ;;
+			*) row FAIL etc-shadow "present (mode $shadow_mode), root field is a ${#rootfield}-char password hash (${rootfield:0:3}…) not '!'/'*' as DS3 §7 wants — a captured card rootfs carries the card's own root password, which is one reason a testbed image is never a release" ;;
+		esac
+	else
+		row FAIL etc-shadow "a p4 holding a rootfs has no /etc/shadow"
+	fi
+
+	if [ -f "$p4/etc/hostname" ]; then
+		host_name=$($SUDO tr -d '\n' < "$p4/etc/hostname")
+		if [ -n "$host_name" ]; then row PASS etc-hostname "present: '$host_name'"; else row FAIL etc-hostname "present but empty"; fi
+	else
+		row FAIL etc-hostname "missing: nothing names the host a fresh session logs into"
+	fi
+
+	# DS3 §4 row `units`: sshd, iwd, systemd-networkd, systemd-timesyncd. Offline the judgeable form
+	# is the enablement symlink, and the row quotes which target directory carries it.
+	found="" missing=""
+	for u in sshd.service iwd.service systemd-networkd.service systemd-timesyncd.service; do
+		link=$(find "$p4/etc/systemd/system" -mindepth 2 \( -path '*.wants/*' -o -path '*.requires/*' \
+			-o -path '*.upholds/*' \) -name "$u" -print -quit 2>/dev/null)
+		if [ -n "$link" ]; then found="$found $u in $(basename "$(dirname "$link")");"; else missing="$missing $u"; fi
+	done
+	if [ -z "$missing" ]; then
+		row PASS base-units "DS3 §4 units enabled by the base tree:$found"
+	else
+		row FAIL base-units "not enabled:$missing (enabled:${found:- none})"
+	fi
+
+	# The unit set == parts/units.sh: every unit that file names and this image enables must be one
+	# of its enabled entries, and no entry of its must-be-off list may be enabled. Restricted to the
+	# units it names — the overlay's own units (R3) are reported, not judged.
+	declared=$( { printf '%s\n' "$R01_UNITS_ENABLED"; printf '%s\n' "$R01_UNITS_NEVER_ENABLED"; } \
+		| sed -e 's/:.*//' -e 's/[[:space:]]//g' | sed '/^$/d' | sort -u)
+	declared_on=$(printf '%s\n' "$R01_UNITS_ENABLED" | sed -e 's/:.*//' -e 's/[[:space:]]//g' \
+		| sed '/^$/d' | sort -u)
+	on_now=$(for d in "$p4"/etc/systemd/system/*.wants "$p4"/etc/systemd/system/*.requires; do
+		[ -d "$d" ] || continue
+		for l in "$d"/*; do [ -L "$l" ] && basename "$l"; done
+	done | sort -u)
+	on_declared=$(printf '%s\n' "$on_now" | grep -F -x -f <(printf '%s\n' "$declared"))
+	if [ "$on_declared" = "$declared_on" ]; then
+		row PASS unit-set "the enabled units parts/units.sh names == its enabled list ($(printf '%s\n' "$declared_on" | wc -l)): $(printf '%s' "$declared_on" | tr '\n' ' ')"
+	else
+		row FAIL unit-set "parts/units.sh enabled list is [$(printf '%s' "$declared_on" | tr '\n' ' ')]; the image enables [$(printf '%s' "$on_declared" | tr '\n' ' ')] of those"
+	fi
+	other=$(printf '%s\n' "$on_now" | grep -F -v -x -f <(printf '%s\n' "$declared") | grep -c . || true)
+	row INFO units-not-declared "$other enabled units are outside parts/units.sh's remit (the base tree's and the overlay's: sshd, iwd, networkd, …)"
+fi
+
 # --- 4. ext4 feature sets (DS3 §1: a feature the vendor loader cannot read fails the build) ----
 for p in 3 4; do
 	feat=$($SUDO dumpe2fs -h "${L}p$p" 2>/dev/null | sed -n 's/^Filesystem features: *//p')
@@ -215,15 +340,15 @@ while read -r sha size mode path; do
 		firmware/*) dest=$p4/usr/lib/firmware/brcm/${path#firmware/} ;;
 		*) bad="$bad $path(unknown-prefix)"; continue ;;
 	esac
-	if [ -L "$dest" ]; then
+	if $SUDO test -L "$dest"; then
 		# apply-overlay.sh hashes the link target string for a symlink, and links are 0777.
-		got_sha=$(printf '%s' "$(readlink "$dest")" | sha256sum | cut -d' ' -f1)
-		got_size=$(printf '%s' "$(readlink "$dest")" | wc -c | tr -d ' ')
+		got_sha=$(printf '%s' "$($SUDO readlink -- "$dest")" | sha256sum | cut -d' ' -f1)
+		got_size=$(printf '%s' "$($SUDO readlink -- "$dest")" | wc -c | tr -d ' ')
 		got_mode=777
-	elif [ -f "$dest" ]; then
+	elif $SUDO test -f "$dest"; then
 		got_sha=$($SUDO sha256sum "$dest" | cut -d' ' -f1)
-		got_size=$(stat -c %s "$dest")
-		got_mode=$(stat -c %a "$dest")
+		got_size=$($SUDO stat -c %s "$dest")
+		got_mode=$($SUDO stat -c %a "$dest")
 	else
 		bad="$bad $path(missing)"; continue
 	fi
@@ -260,30 +385,36 @@ else
 fi
 
 # --- 11. secrets (DS3 §7) -----------------------------------------------------------------------
+# Every probe here is privileged: a base rootfs carries 0700/0750 directories (/root, /etc/sudoers.d,
+# /var/lib/iwd) where an unprivileged find reports "nothing there" and the row would pass on a leak.
 leaks=""
-n=$(find "$p4/etc/ssh" -maxdepth 1 -name 'ssh_host_*' 2>/dev/null | wc -l)
+n=$($SUDO find "$p4/etc/ssh" -maxdepth 1 -name 'ssh_host_*' 2>/dev/null | wc -l)
 [ "$n" = 0 ] || leaks="$leaks $n ssh_host_*"
 for f in root/.ssh root/authorized_keys root/.bash_history var/lib/iwd; do
-	if [ -e "$p4/$f" ]; then
+	if $SUDO test -e "$p4/$f"; then
 		case "$f" in
-			var/lib/iwd) n=$(find "$p4/$f" -name '*.psk' 2>/dev/null | wc -l); [ "$n" = 0 ] || leaks="$leaks $n iwd-psk" ;;
+			var/lib/iwd) n=$($SUDO find "$p4/$f" -name '*.psk' 2>/dev/null | wc -l); [ "$n" = 0 ] || leaks="$leaks $n iwd-psk" ;;
 			*) leaks="$leaks $f" ;;
 		esac
 	fi
 done
-n=$(find "$p4" -name authorized_keys 2>/dev/null | wc -l)
+n=$($SUDO find "$p4" -name authorized_keys 2>/dev/null | wc -l)
 [ "$n" = 0 ] || leaks="$leaks $n authorized_keys"
-if [ -f "$p4/etc/machine-id" ] && [ -s "$p4/etc/machine-id" ]; then leaks="$leaks machine-id-populated"; fi
-if [ -f "$p4/etc/shadow" ]; then
+if $SUDO test -s "$p4/etc/machine-id"; then leaks="$leaks machine-id-populated"; fi
+if $SUDO test -f "$p4/etc/shadow"; then
 	# the awk program is single-quoted on purpose: $1/$2 are awk's fields (SC2016)
 	# shellcheck disable=SC2016
 	rootfield=$($SUDO awk -F: '$1=="root"{print $2}' "$p4/etc/shadow")
-	case "$rootfield" in '!'*|'*'*) ;; *) leaks="$leaks root-unlocked($rootfield)" ;; esac
+	# Name the state, never the hash: this output is pasted into commit messages, and a password hash
+	# in a commit body is the leak the row exists to prevent.
+	case "$rootfield" in '!'*|'*'*) ;; *)
+		leaks="$leaks root-unlocked(${#rootfield}-char hash ${rootfield:0:3}…)" ;; esac
 	# shellcheck disable=SC2016
 	cpifield=$($SUDO awk -F: '$1=="cpi"{print $2}' "$p4/etc/shadow")
 	[ -z "$cpifield" ] || leaks="$leaks cpi-user"
 else
-	row SKIP etc-shadow "no base rootfs in this image: there is no /etc/shadow to judge"
+	# 3b judged this row when a base rootfs is present; only a base-less image has nothing to read.
+	[ "$has_base" = 1 ] || row SKIP etc-shadow "no base rootfs in this image: there is no /etc/shadow to judge"
 fi
 # DS3 §7 "no $HOME/… in any shipped script or unit": these are the files this repo contributes.
 for f in "$p4"/etc/systemd/system/uconsole-*.service "$p4"/etc/systemd/system/ssh-host-keys.service \
@@ -319,14 +450,19 @@ fi
 row INFO selftest-unit "$([ -f "$systemd/uconsole-selftest.service" ] && echo present || echo absent) (/usr/bin/uconsole-selftest ships from the overlay; it is not built yet)"
 
 # --- 13. what this image cannot answer ----------------------------------------------------------
-if [ -f "$p4/etc/shadow" ] || [ -f "$p4/usr/lib/systemd/system/sshd.service" ]; then
-	row INFO base-rootfs "base rootfs content present: sshd/iwd/networkd enablement and hostname are that tree's"
+if [ "$has_base" = 1 ]; then
+	row PASS base-rootfs "base rootfs present: sbin-init, etc-shadow, etc-hostname and base-units above judge what that tree is"
 else
 	row SKIP base-rootfs "no base rootfs in this image: sshd/iwd/networkd enablement, /etc/hostname, /etc/shadow cannot be judged"
 fi
 row INFO not-covered "never booted, never flashed: boot.scr execution, the vendor u-boot path, grow-rootfs and first boot are unproven here"
 
 echo
+if [ "$testbed" = 1 ]; then
+	echo "testbed /TESTBED-IMAGE in $img_name: not a release, must never be published"
+	echo "        a FAIL above is either the captured rootfs' own credentials (etc-shadow, secrets — DS3 §7"
+	echo "        fails them by design, and that is why this image cannot be one) or a real defect"
+fi
 echo "rows: PASS=$rows_pass FAIL=$rows_fail SKIP=$rows_skip"
 echo "image $img_sha $img_bytes bytes"
 if [ "$rows_fail" -ne 0 ]; then echo "VERDICT: FAIL"; exit 1; fi

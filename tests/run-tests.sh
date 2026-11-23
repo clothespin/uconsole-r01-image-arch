@@ -75,11 +75,18 @@ head -c "$INPUT_BOOTLOADER_LEN" /dev/zero > "$WORK/fake-region.bin"
 expect_fatal bootloader-substituted "not the pinned content: vendor boot region (D15)" \
 	--bootloader "$WORK/fake-region.bin"
 
-# 6. files that are not inputs must not appear in out/ after all of the above.
-n=$(find "$out" -type f | wc -l)
-if [ "$n" = 0 ]; then ok "nothing-written" "out/ holds 0 files after 5 failed builds"; else no "nothing-written" "out/ holds $n files"; fi
+# 6. a testbed base tree that is a vendor image — the one thing --testbed-base must not lay in.
+#    A captured card rootfs is ours to try; an Ubuntu rootfs from the stock image is not the chain's.
+mkdir -p "$WORK/vendor-root/etc/apt" "$WORK/vendor-root/usr/bin"
+printf 'NAME="Ubuntu"\nID=ubuntu\nPRETTY_NAME="Ubuntu 22.04"\n' > "$WORK/vendor-root/etc/os-release"
+touch "$WORK/vendor-root/usr/bin/pacman"
+expect_fatal testbed-base-vendor-image "a vendor/card image is not laid in here" --testbed-base "$WORK/vendor-root"
 
-# 7. the p3 stray rule itself (DS3 §2), tested on a fabricated directory in tests/p3-stray-test.sh.
+# 7. files that are not inputs must not appear in out/ after all of the above.
+n=$(find "$out" -type f | wc -l)
+if [ "$n" = 0 ]; then ok "nothing-written" "out/ holds 0 files after 6 failed builds"; else no "nothing-written" "out/ holds $n files"; fi
+
+# 8. the p3 stray rule itself (DS3 §2), tested on a fabricated directory in tests/p3-stray-test.sh.
 if "$repo/tests/p3-stray-test.sh" >"$WORK/p3-stray.log" 2>&1; then
 	ok "p3-stray-rule" "$(grep -c '^PASS' "$WORK/p3-stray.log") assertions in tests/p3-stray-test.sh"
 else

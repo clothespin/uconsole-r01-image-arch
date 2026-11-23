@@ -41,6 +41,7 @@ scripts/make-image.sh                     # -> out/uconsole-r01-arch-<ver>.img +
 scripts/verify-image.sh                   # re-reads the newest out/*.img; exit 0 iff FAIL=0
 tests/run-tests.sh                        # the missing/substituted-input tests; needs no root
 scripts/make-image.sh --check-inputs      # print the input table and stop (what CI's e2e will do)
+scripts/make-image.sh --testbed-base DIR  # TESTBED-… .img from a local rootfs tree — never a release
 ```
 
 Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--bootloader` / `--no-bootloader`,
@@ -76,6 +77,49 @@ First-boot state (DS3 §4, D20): `uconsole-grow-rootfs.service` enabled in `sysi
 are installed and **off** (no enablement symlink anywhere — `units-quiescent` row). Credentials:
 no host keys, no `authorized_keys`, no `/root/.ssh`, no shell history, no `*.psk`, no populated
 `machine-id`, and root's `shadow` field must stay locked — all checked as rows.
+
+## Testbed mode (`--testbed-base`): proving the chain before E3 exists
+
+E3's base rootfs tarball has no published source yet, so the release build's `p4` holds the kernel
+package and the overlay and nothing that can boot to a shell. `--testbed-base <dir>` is the way to
+try the chain on hardware anyway: it lays a **rootfs tree** into `p4` *before* the kernel package and
+the overlay, so both land on top of it exactly as they will on E3's tarball.
+
+**A testbed image is never a release and must never be published, redistributed or shipped.** The
+base rootfs in it is a capture taken off a card in the lab, not something built from a published
+source; it is not ours to redistribute, and it carries that card's own state — its root and `cpi`
+password hashes, its `/root/.ssh`, its two `iwd` profiles. The mode says so in four places, so the
+statement travels with the bytes and does not depend on anyone remembering the command line:
+
+1. a banner on stdout before anything is built, naming the tree it is about to lay in;
+2. the artefact's name: `out/TESTBED-uconsole-r01-arch-<ver>.img`, never `uconsole-r01-arch-…`;
+3. `/TESTBED-IMAGE` inside the image — reason, build time (UTC), base tree, kernel version;
+4. `scripts/verify-image.sh` reads the marker back and prints it (`testbed-marker`), and refuses a
+   name/marker mismatch in either direction.
+
+It also refuses to start on a tree that is not an Arch rootfs (exit 3, before a byte is written):
+`ID=arch` in `etc/os-release`, no `etc/apt`/`etc/init.d`/`etc/NetworkManager`/`etc/ModemManager`,
+and an executable `usr/bin/pacman`. A vendor image's rootfs is Ubuntu, and laying one in would produce
+an image that is not this project's work at all. `tests/run-tests.sh` holds that refusal as a case.
+
+Built once, on the build host, from the captured card rootfs in the lab tree — the artefact is
+git-ignored (`*.img`) and its sha256 is recorded here so a later build can be told apart from this one:
+
+| field | value |
+|---|---|
+| artefact | `out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img` |
+| size | 4294967296 B logical (4096 MiB sparse, 2.2 GiB on disk) |
+| sha256 | `0d410c5f0f34bb955fb2ad9fdd46d767ff008570b76500547c0ebf2f760c9e2f` |
+| base tree | `uconsole-r01-arch/export/` (the captured card rootfs, ~2.0 GiB, 53518 entries) |
+| marker | `/TESTBED-IMAGE`, built `2026-11-23T07:36:18Z` |
+| verifier | 26 rows PASS, 2 FAIL, **0 SKIP** — the SKIPs the release path cannot answer (`etc-shadow`,
+  `base-rootfs`) are judged here |
+
+The two FAILs are the point, not a defect to hide: `etc-shadow` finds root's field is a 73-char
+password hash rather than the `!`/`*` DS3 §7 requires, and `secrets` names `/root/.ssh`, the two
+`iwd` profiles and the `cpi` user. A design with those in it cannot be released, which is exactly why
+this mode's output never leaves the lab. Nothing here has been flashed or booted: a testbed image
+proves the chain up to the flash, and the board is the only place the rest gets proved.
 
 ## What this run proves — and what it does not
 

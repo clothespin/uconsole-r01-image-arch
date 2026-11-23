@@ -3,12 +3,18 @@
 #
 #   scripts/make-image.sh [options]
 #   scripts/make-image.sh --check-inputs      # resolve and verify the inputs, build nothing
+#   scripts/make-image.sh --testbed-base DIR  # TESTBED MODE: a local rootfs tree, never a release
 #
 # The image is (kernel package, E2) + (rootfs overlay, E3) + (vendor boot region, D15), laid out by
 # parts/layout.sh and described by the image contract docs/design-image.md (DS3). Nothing is
 # compiled here and no input is discovered: each one is declared by sha256 in parts/inputs.sh and a
 # missing or substituted input is FATAL before a byte is written (exit 3), because the failure mode
 # of a wrong input is an image that flashes and never boots.
+#
+# --testbed-base is the one path that is not a release: it lays a rootfs *tree* (the captured card
+# rootfs in the lab tree) into p4 so the chain can be tried on the board before E3's base rootfs
+# tarball exists. The artefact is named TESTBED-…, carries /TESTBED-IMAGE, and prints a banner — a
+# testbed image is never a release and must never be published (README, "Testbed mode").
 #
 # Steps (DS3 §8): inputs -> boot.scr -> dtb -> partition table + boot region -> filesystems ->
 # p3 (boot.scr, kernel, dtb) -> p4 (kernel package, overlay, first-boot units) -> p2 (empty) ->
@@ -57,6 +63,11 @@ options:
   --rootfs PATH         base rootfs tarball (tar or tar.zst) to unpack into p4 before the overlay.
                         Default: none — p4 then holds the kernel package and the overlay only, and
                         the build says so, because the E3 tarball is not published yet (README).
+  --testbed-base DIR    TESTBED MODE. A rootfs *tree* (not a tarball), laid into p4 before the
+                        kernel package and the overlay. The artefact is TESTBED-uconsole-r01-arch-
+                        <ver>.img and carries /TESTBED-IMAGE; a banner says what it is. Refuses a
+                        tree that is not an Arch rootfs (a vendor/card image), and cannot be
+                        combined with --rootfs. A testbed image is never a release.
   --dtb-variant board|bt  which device tree from the kernel package (default: board)
   --size-mb N           image size in MiB (default: $IMAGE_SIZE_MB)
   --out DIR             where the .img, SHA256SUMS and build manifest go (default: <repo>/out)
@@ -71,6 +82,8 @@ overlay_repo=$(input_default_overlay_repo)
 bootloader=$(input_default_bootloader)
 bootloader_mode=embed
 rootfs=""
+testbed_base=""
+built_utc=""
 dtb_variant=board
 size_mb=$IMAGE_SIZE_MB
 out=$repo/out
@@ -84,6 +97,7 @@ while [ $# -gt 0 ]; do
 		--bootloader) bootloader=${2:?--bootloader needs a path}; shift 2 ;;
 		--no-bootloader) bootloader_mode=zero; bootloader=""; shift ;;
 		--rootfs) rootfs=${2:?--rootfs needs a path}; shift 2 ;;
+		--testbed-base) testbed_base=${2:?--testbed-base needs a path}; shift 2 ;;
 		--dtb-variant) dtb_variant=${2:?--dtb-variant needs board or bt}; shift 2 ;;
 		--size-mb) size_mb=${2:?--size-mb needs a number}; shift 2 ;;
 		--out) out=${2:?--out needs a path}; shift 2 ;;
@@ -93,6 +107,50 @@ while [ $# -gt 0 ]; do
 		*) die "unknown option $1 (try --help)" ;;
 	esac
 done
+
+# --- testbed mode: a local rootfs tree, refused unless it is an Arch rootfs ----------------------
+# The point of the mode is to try the chain on the board while E3's base tarball is unpublished, so
+# the only tree it accepts is one of ours: the captured card rootfs from the lab tree (Arch, built
+# by uconsole-r01-arch scripts/provision.sh, docs/03-image-pipeline.md Stage 3). A vendor image's
+# rootfs is Ubuntu with /etc/apt and /etc/init.d; laying one in would produce an image that is not
+# this project's work at all, so it is FATAL before a byte is written.
+testbed_capture="uconsole-r01-arch/export/ — the captured card rootfs (docs/03-image-pipeline.md Stage 3)"
+if [ -n "$testbed_base" ]; then
+	[ -z "$rootfs" ] || die "--testbed-base takes a tree and --rootfs takes the release path's tarball (E3); pick one"
+	[ -d "$testbed_base" ] || input_fatal "testbed base tree (--testbed-base)" "$testbed_base" \
+		"a rootfs *tree* (a directory): /sbin/init, /etc/os-release, /usr/bin/pacman" "$testbed_capture"
+	osrel=$testbed_base/etc/os-release
+	[ -f "$osrel" ] || input_fatal "testbed base tree (--testbed-base)" "$osrel" \
+		"an os-release naming an Arch rootfs (ID=arch)" "$testbed_capture"
+	os_id=$(sed -n 's/^ID=//p' "$osrel" | head -1 | tr -d '"')
+	[ "$os_id" = arch ] || input_fatal "testbed base tree (--testbed-base)" "$testbed_base" \
+		"an Arch rootfs: ID=arch in etc/os-release (found ID=${os_id:-nothing}) — a vendor/card image is not laid in here" \
+		"$testbed_capture"
+	for vendor in etc/apt etc/init.d etc/NetworkManager etc/ModemManager; do
+		[ ! -e "$testbed_base/$vendor" ] || input_fatal "testbed base tree (--testbed-base)" "$testbed_base/$vendor" \
+			"absent from an Arch rootfs — that path belongs to a vendor image" "$testbed_capture"
+	done
+	[ -x "$testbed_base/usr/bin/pacman" ] || input_fatal "testbed base tree (--testbed-base)" \
+		"$testbed_base/usr/bin/pacman" "an installed pacman (an Arch rootfs, not a Debian/Yocto one)" "$testbed_capture"
+	cat <<EOF
+
+=============================================================================
+  TESTBED IMAGE — NOT A RELEASE. THIS FILE IS NEVER PUBLISHED.
+
+  mode        --testbed-base (a locally captured rootfs tree, not the E3 input)
+  base tree   $testbed_base
+
+  Why: E3's base rootfs tarball has no published source yet, so this mode lays a
+  tree we captured off a card into p4 to prove the chain on the board. The base
+  rootfs is not ours to redistribute, and this image inherits that card's state
+  (its root password, its units) — so it proves boot and nothing else.
+
+  The artefact is TESTBED-uconsole-r01-arch-<ver>.img and carries /TESTBED-IMAGE.
+  Releasing means building without this mode, from pinned inputs.
+=============================================================================
+
+EOF
+fi
 
 case "$dtb_variant" in
 	board) dtb_src=sun20i-d1-clockworkpi-uconsole.dtb ;;
@@ -123,6 +181,18 @@ trap cleanup EXIT
 
 if [ "$(id -u)" = 0 ]; then SUDO=""; else SUDO=${SUDO:-sudo -n}; fi
 $SUDO true 2>/dev/null || die "this build needs root for losetup/mount/mkfs and 'sudo -n' is not available"
+
+# A tree that does not fit p4 would fail at the end of a long build (or, worse, produce a truncated
+# rootfs); du as root, because parts of a captured tree are mode 0600 to root only.
+if [ -n "$testbed_base" ]; then
+	need_kib=$($SUDO du -s -B1K --one-file-system -- "$testbed_base" | cut -f1)
+	have_kib=$(( p4_sectors / 2 ))
+	if [ $(( need_kib * 100 / have_kib )) -ge 95 ]; then
+		need_mb=$(( (LAYOUT_P4_START * 512 + LAYOUT_P4_TAIL_SECTORS * 512 + need_kib * 1024 * 105 / 100 + 1048575) / 1048576 + 1 ))
+		die "the testbed base tree needs ${need_kib} KiB and p4 of a ${size_mb} MiB image holds ${have_kib} KiB; rebuild with --size-mb ${need_mb}"
+	fi
+	note "testbed base    $testbed_base (${need_kib} KiB of ${have_kib} KiB in p4)"
+fi
 
 # --- 1. inputs, each verified against its pin in parts/inputs.sh --------------------------------
 say "1. inputs (pins: parts/inputs.sh)"
@@ -182,6 +252,8 @@ fi
 if [ -n "$rootfs" ]; then
 	[ -f "$rootfs" ] || die "base rootfs tarball not found: $rootfs"
 	note "base rootfs     $rootfs ($(stat -c %s "$rootfs") bytes; unpacked into p4 before the overlay)"
+elif [ -n "$testbed_base" ]; then
+	note "base rootfs     TESTBED: tree $testbed_base laid into p4 before the kernel package and overlay"
 else
 	note "base rootfs     none: p4 = kernel package + overlay only (the E3 tarball is not published yet)"
 fi
@@ -243,7 +315,11 @@ note "dtb     uconsole-r01.dtb sha256 $(sha256sum -- "$WORK/uconsole-r01.dtb" | 
 # --- 4. image file, partition table, boot region ----------------------------------------------
 say "4. image + partition table"
 mkdir -p "$out"
-img=$out/uconsole-r01-arch-$kernel_ver.img
+if [ -n "$testbed_base" ]; then
+	img=$out/TESTBED-uconsole-r01-arch-$kernel_ver.img
+else
+	img=$out/uconsole-r01-arch-$kernel_ver.img
+fi
 rm -f -- "$img"
 truncate -s "${size_mb}M" "$img"
 python3 - "$img" "$(( image_bytes / 512 ))" "$LAYOUT_DISK_ID" \
@@ -336,6 +412,13 @@ find "$WORK/mnt/p3" -mindepth 1 -maxdepth 1 -printf '   %10s  %f\n'
 
 # --- 8. p4: kernel package, overlay, first-boot units -----------------------------------------
 say "8. p4 contents"
+if [ -n "$testbed_base" ]; then
+	# Before the kernel package and the overlay, so both land on top of the tree the way they would
+	# on E3's tarball — the ordering is what makes this testbed a rehearsal of the release build.
+	$SUDO tar -C "$testbed_base" -cf - --numeric-owner --xattrs --xattrs-include='*' . \
+		| $SUDO tar -C "$WORK/mnt/p4" -xf - --numeric-owner --xattrs --xattrs-include='*'
+	note "testbed base tree laid in: $($SUDO find "$WORK/mnt/p4" -mindepth 1 | wc -l) entries from $testbed_base"
+fi
 if [ -n "$rootfs" ]; then
 	case "$rootfs" in
 		*.zst) $SUDO tar --zstd -xf "$rootfs" -C "$WORK/mnt/p4" ;;
@@ -387,6 +470,26 @@ for unit in $R01_UNITS_NEVER_ENABLED; do
 done
 note "not enabled:$(printf '%s' "$R01_UNITS_NEVER_ENABLED" | tr -s ' \n' ' ' | sed 's/ $//')  (D20 — 4G/GNSS/battery/selftest stay off until r01-4g-on)"
 
+# The marker is the image's own statement that it is not a release: it travels with the bytes, so
+# nobody has to remember the command line that made it (verify-image.sh reads it back and says so).
+if [ -n "$testbed_base" ]; then
+	built_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+	$SUDO tee "$WORK/mnt/p4/TESTBED-IMAGE" >/dev/null <<EOF
+TESTBED IMAGE — NOT A RELEASE. DO NOT PUBLISH, REDISTRIBUTE OR SHIP THIS FILE.
+
+built        $built_utc (uconsole-r01-image scripts/make-image.sh --testbed-base)
+base tree    $testbed_base
+kernel       $kernel_ver (E2, pinned)
+
+Why this is not a release: the base rootfs in p4 was captured off a card in the lab, not built from
+a published source. It is not ours to redistribute, and it carries that card's own state
+(the root password, the units it had enabled). The release build lays E3's base rootfs tarball into
+p4 instead; this image exists only to prove the boot chain on hardware.
+EOF
+	$SUDO chmod 644 "$WORK/mnt/p4/TESTBED-IMAGE"
+	note "marker /TESTBED-IMAGE written ($built_utc)"
+fi
+
 # --- 9. p2 stays empty ------------------------------------------------------------------------
 say "9. p2 left empty (a marker channel, not storage; DS3 §2)"
 count=$($SUDO find "$WORK/mnt/p2" -mindepth 1 | wc -l)
@@ -413,7 +516,13 @@ manifest_file=$out/$(basename "$img" .img).build-manifest.txt
 	echo "kernel package   $INPUT_KERNEL_PKG_SHA256  $kernel_pkg"
 	echo "kernel version   $kernel_ver"
 	echo "overlay manifest $INPUT_OVERLAY_MANIFEST_SHA256  $overlay_repo/files.sha256"
-	echo "base rootfs      ${rootfs:-none — p4 holds the kernel package and the overlay only}"
+	if [ -n "$testbed_base" ]; then
+		echo "mode             TESTBED — not a release, must never be published (marker /TESTBED-IMAGE)"
+		echo "base rootfs      tree $testbed_base (laid into p4 before the kernel package and overlay)"
+		echo "testbed marker   /TESTBED-IMAGE, dated ${built_utc:-unknown}"
+	else
+		echo "base rootfs      ${rootfs:-none — p4 holds the kernel package and the overlay only}"
+	fi
 	if [ "$bootloader_mode" = embed ]; then
 		echo "boot region      $INPUT_BOOTLOADER_SHA256  $bootloader (embedded at byte $LAYOUT_BOOTLOADER_OFFSET)"
 	else
@@ -430,5 +539,8 @@ say "built"
 note "$img"
 note "$img_size bytes, sha256 $img_sha"
 note "manifest $(basename "$manifest_file")"
+if [ -n "$testbed_base" ]; then
+	note "TESTBED IMAGE — not a release, must never be published (marker /TESTBED-IMAGE)"
+fi
 echo
 echo "verify it: scripts/verify-image.sh --image $img"
