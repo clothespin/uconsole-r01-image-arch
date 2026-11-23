@@ -525,6 +525,45 @@ if [ -z "$viol" ]; then
 else
 	row FAIL units-quiescent "enabled but must be off (D20):$viol"
 fi
+# serial-getty@ttyS0 has no UART behind it and floods the screen with start timeouts;
+# the console is ttyGS0 (USB gadget).  It was enabled in the captured tree (2026-11-22).
+if [ -e "$p4/etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service" ]; then
+	row FAIL no-ttyS0-getty "getty.target.wants/serial-getty@ttyS0.service is enabled (no UART; console is ttyGS0)"
+else
+	row PASS no-ttyS0-getty "no serial-getty@ttyS0 enablement (the console is ttyGS0)"
+fi
+# The login panel has to be in the image and executable, or the console says nothing.
+if [ -x "$p4/usr/local/bin/uconsole-status" ] && [ -f "$p4/etc/profile.d/00-uconsole-status.sh" ]; then
+	row PASS login-panel "uconsole-status installed, runs at login"
+else
+	row FAIL login-panel "usr/local/bin/uconsole-status and etc/profile.d/00-uconsole-status.sh must both exist"
+fi
+# Two classes of defect that a captured rootfs brings with it and that only show up on the
+# hardware: a script shipped without its executable bit, and a package missing entirely.
+# Both were live bugs on the r01.4 card (clatd 203/EXEC; gpioset/qmicli "command not found").
+# Only files that are *executed* need the bit: everything under /usr/bin, and anything with a
+# shebang.  Data files such as usr/lib/uconsole-r01/kernel-version are read, not run, and a
+# previous version of this row failed the build over them.
+miss=""
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	case "${f#$p4/}" in
+	usr/bin/*) ;;
+	*) head -c2 "$f" 2>/dev/null | grep -q '#!' || continue ;;
+	esac
+	[ -x "$f" ] || miss="$miss ${f#$p4/}"
+done <<EOF
+$(find "$p4/usr/lib/uconsole-r01" "$p4/usr/bin" -maxdepth 1 -type f 2>/dev/null)
+EOF
+[ -z "$miss" ] || row FAIL exec-bits "not executable in the image:$miss"
+[ -n "$miss" ] || row PASS exec-bits "every uconsole-r01/r01-* script is executable in the image"
+miss=""
+for c in ${R01_REQUIRED_COMMANDS:-gpioset gpioget qmicli iw partprobe gpsd gpspipe clatd tayga kmscon nft python3 perl}; do
+	found=$(find "$p4/usr/bin" "$p4/usr/sbin" -maxdepth 1 -name "$c" 2>/dev/null | head -1)
+	[ -n "$found" ] || miss="$miss $c"
+done
+[ -z "$miss" ] || row FAIL required-commands "missing from the image:$miss"
+[ -n "$miss" ] || row PASS required-commands "every command the stack calls is present (gpioset qmicli iw partprobe gpsd clatd tayga kmscon nft)"
 # The three defects the first r01.3 boot showed, each with a row so a regression cannot hide in a
 # boot log nobody reads: missing regulatory.db, a vendor module list for a BSP that is not running,
 # and the vendor display daemon left enabled.

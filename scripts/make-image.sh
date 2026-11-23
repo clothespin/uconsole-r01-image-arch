@@ -452,6 +452,22 @@ fi
 $SUDO tar --zstd -xf "$kernel_pkg" -C "$WORK/mnt/p4" \
 	--exclude=.PKGINFO --exclude=.MTREE --exclude=.BUILDINFO --exclude=.INSTALL
 note "kernel package installed: usr/lib/modules/$kernel_ver"
+# Packages the captured rootfs does not carry but the stack calls.
+# Installed BEFORE the overlay so the overlay always wins: the gpsd package ships its own
+# /etc/default/gpsd and the release's version of that file is the one that must land.  Measured on the r01.4
+# card 2026-11-23: `gpioset: command not found` made r01-4g-on fail with "PWRKEY press
+# failed", `qmicli: command not found` put uconsole-4g-data into a restart loop, and
+# clatd was absent entirely, so IPv4-over-cellular could never come up.  The tarball is
+# the file set of those packages, pinned by sha256 and listed in its MANIFEST.
+extras="$(dirname "$0")/../vendor/rootfs-extras.tar.zst"
+if [ -f "$extras" ]; then
+	got=$(sha256sum "$extras" | cut -d' ' -f1)
+	[ "$got" = "$INPUT_EXTRAS_SHA256" ] || fatal "rootfs extras sha256 $got != pinned $INPUT_EXTRAS_SHA256"
+	$SUDO tar --zstd -xf "$extras" --no-overwrite-dir -C "$WORK/mnt/p4"
+	note "rootfs extras installed: $(head -1 "$(dirname "$0")/../vendor/rootfs-extras.MANIFEST")"
+else
+	note "WARNING: vendor/rootfs-extras.tar.zst is missing; the image will lack gpioset/qmicli/clatd"
+fi
 $SUDO env TMPDIR="$WORK/tmp" "$overlay_repo/scripts/apply-overlay.sh" "$WORK/mnt/p4" | sed 's/^/   /'
 # The console the device runs: kmscon's config plus the Powerline Terminus font and its unimap,
 # installed after the overlay so the pinned bytes from --console-repo are what lands. FONT_UNIMAP is
@@ -503,6 +519,7 @@ $SUDO install -Dm644 "$repo/parts/firstboot/uconsole-firstboot.service" \
 	"$WORK/mnt/p4/etc/systemd/system/uconsole-firstboot.service"
 $SUDO install -Dm644 "$repo/parts/selftest/uconsole-selftest.service" \
 	"$WORK/mnt/p4/etc/systemd/system/uconsole-selftest.service"
+note "firstboot units in p4: $(ls "$WORK/mnt/p4/etc/systemd/system" 2>/dev/null | tr '\n' ' ')"
 # DS3 §5 row `kernel`: the version the image was built against, readable without uname.
 $SUDO mkdir -p "$WORK/mnt/p4/usr/lib/uconsole-r01"
 printf '%s\n' "$kernel_ver" | $SUDO tee "$WORK/mnt/p4/usr/lib/uconsole-r01/kernel-version" >/dev/null
@@ -526,6 +543,18 @@ telnet_left=$(units_telnet_enablement "$WORK/mnt/p4")
 [ -z "$telnet_left" ] || die "a telnet unit is still enabled in the image (docs/07-traps.md #98): $telnet_left"
 note "telnet not enabled: no $R01_UNITS_TELNET_GLOB enablement symlink left in p4"
 
+# serial-getty@ttyS0 has no UART behind it on this board (the console is the USB gadget,
+# ttyGS0).  It spawns, waits for carrier, times out and respawns — every cycle printing
+# "Job serial-getty@ttyS0.service/start timed out" over whatever is on the screen.  It came
+# from the captured tree, so it is removed here rather than trusted to stay away.
+for stale in "$WORK/mnt/p4"/etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service \
+             "$WORK/mnt/p4"/etc/systemd/system/serial-getty@ttyS0.service; do
+	if $SUDO test -e "$stale"; then
+		$SUDO rm -f -- "$stale"
+		note "removed ${stale#"$WORK/mnt/p4"} (no UART: the console is ttyGS0)"
+	fi
+done
+
 # Enablement, from parts/units.sh — the same list verify-image.sh re-reads out of the image.
 for spec in $R01_UNITS_ENABLED; do
 	unit=${spec%%:*}
@@ -539,11 +568,11 @@ for spec in $R01_UNITS_ENABLED; do
 	*@*) template="${unit%%@*}@.service" ;;
 	*)   template="" ;;
 	esac
-	if   [ -f "$WORK/mnt/p4/etc/systemd/system/$unit" ]; then
+	if   $SUDO test -f "$WORK/mnt/p4/etc/systemd/system/$unit"; then
 		link=/etc/systemd/system/$unit
-	elif [ -f "$WORK/mnt/p4/usr/lib/systemd/system/$unit" ]; then
+	elif $SUDO test -f "$WORK/mnt/p4/usr/lib/systemd/system/$unit"; then
 		link=/usr/lib/systemd/system/$unit
-	elif [ -n "$template" ] && [ -f "$WORK/mnt/p4/usr/lib/systemd/system/$template" ]; then
+	elif [ -n "$template" ] && $SUDO test -f "$WORK/mnt/p4/usr/lib/systemd/system/$template"; then
 		link=/usr/lib/systemd/system/$template
 	else
 		die "$unit has no unit file in p4 (and no template); refusing to write a dangling enablement link"
