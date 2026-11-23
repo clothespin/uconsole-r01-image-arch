@@ -469,6 +469,28 @@ $SUDO chmod 644 "$WORK/mnt/p4/etc/vconsole.conf"
 note "console installed: /etc/kmscon/kmscon.conf, /etc/vconsole.conf, consolefonts/ + unimaps/"
 # DS3 §7: host keys are generated on first boot, never shipped.
 $SUDO rm -f "$WORK/mnt/p4"/etc/ssh/ssh_host_*
+# The root directory of the captured tree is owned by "cpi" (the vendor image's user), which makes
+# systemd-tmpfiles refuse path canonicalisation ("unsafe path transition / (owned by cpi)"). Measured
+# on the first r01.3 boot.
+$SUDO chown root:root "$WORK/mnt/p4"
+# One core, 1 GHz: sshd's Type=notify-reload start timeout (90 s default) expired while the key
+# generator was still running, so systemd restarted the daemon into "Address already in use".
+$SUDO install -Dm644 /dev/stdin "$WORK/mnt/p4/etc/systemd/system/sshd.service.d/20-slow-cpu.conf" <<'EOF'
+[Service]
+TimeoutStartSec=180
+TimeoutSec=180
+EOF
+# Vendor leftovers in the captured tree: a module list for a BSP that is not running, and a unit
+# whose daemon does not exist here (journal: "Failed to find module 'disp'" / devterm-...-daemon failed).
+$SUDO rm -f "$WORK/mnt/p4/etc/modules-load.d/20-uconsole-r01.conf"
+$SUDO mkdir -p "$WORK/mnt/p4/etc/systemd/system"
+$SUDO ln -sfn /dev/null "$WORK/mnt/p4/etc/systemd/system/devterm-r01-dispfd-daemon.service"
+# cfg80211 loads this from /usr/lib/firmware; without it every boot logs "failed to load regulatory.db"
+# and the stack falls back to the world domain. Vendored and checksummed like the kernel firmware.
+( cd "$repo/firmware" && sha256sum -c SHA256SUMS ) || die "vendored regulatory.db does not match SHA256SUMS"
+for f in regulatory.db regulatory.db.p7s; do
+	$SUDO install -Dm644 "$repo/firmware/$f" "$WORK/mnt/p4/usr/lib/firmware/$f"
+done
 # The §4 first-boot machine plus the selftest unit: this repo's own content, installed after the
 # overlay so nothing of the overlay's can shadow it.
 $SUDO install -Dm755 "$repo/parts/firstboot/uconsole-grow-rootfs" \
@@ -477,8 +499,6 @@ $SUDO install -Dm755 "$repo/parts/firstboot/uconsole-firstboot.sh" \
 	"$WORK/mnt/p4/usr/local/lib/uconsole-r01/uconsole-firstboot"
 $SUDO install -Dm644 "$repo/parts/firstboot/uconsole-grow-rootfs.service" \
 	"$WORK/mnt/p4/etc/systemd/system/uconsole-grow-rootfs.service"
-$SUDO install -Dm644 "$repo/parts/firstboot/ssh-host-keys.service" \
-	"$WORK/mnt/p4/etc/systemd/system/ssh-host-keys.service"
 $SUDO install -Dm644 "$repo/parts/firstboot/uconsole-firstboot.service" \
 	"$WORK/mnt/p4/etc/systemd/system/uconsole-firstboot.service"
 $SUDO install -Dm644 "$repo/parts/selftest/uconsole-selftest.service" \

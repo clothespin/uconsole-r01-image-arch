@@ -525,6 +525,25 @@ if [ -z "$viol" ]; then
 else
 	row FAIL units-quiescent "enabled but must be off (D20):$viol"
 fi
+# The three defects the first r01.3 boot showed, each with a row so a regression cannot hide in a
+# boot log nobody reads: missing regulatory.db, a vendor module list for a BSP that is not running,
+# and the vendor display daemon left enabled.
+if [ -f "$p4/usr/lib/firmware/regulatory.db" ]; then
+	row PASS firmware-regulatory "regulatory.db present ($(sha256sum "$p4/usr/lib/firmware/regulatory.db" | cut -c1-12))"
+else
+	row FAIL firmware-regulatory "usr/lib/firmware/regulatory.db missing: cfg80211 falls back to the world domain every boot"
+fi
+vl=""
+[ -f "$p4/etc/modules-load.d/20-uconsole-r01.conf" ] && vl="$vl modules-load:20-uconsole-r01"
+if [ -e "$p4/etc/systemd/system/devterm-r01-dispfd-daemon.service" ] && \
+   [ "$(readlink "$p4/etc/systemd/system/devterm-r01-dispfd-daemon.service")" != /dev/null ]; then
+	vl="$vl devterm-r01-dispfd-daemon(enabled)"
+fi
+if [ -z "$vl" ]; then
+	row PASS vendor-leftovers "no vendor module list, vendor display daemon masked"
+else
+	row FAIL vendor-leftovers "leftovers:$vl"
+fi
 # The telnet remote shell: never enabled, whichever tree p4 came from (parts/units.sh). On 2323 it
 # was an unauthenticated root shell — `busybox telnetd -F -p 2323 -l /bin/login`, no credentials
 # needed (uconsole-r01-arch docs/07-traps.md #98). The captured card rootfs enables it, so an image

@@ -21,7 +21,6 @@
 # as `unit:dirs`, so a comment inside it becomes a unit named after each word.)
 R01_UNITS_ENABLED='
 uconsole-grow-rootfs.service:sysinit.target.wants
-ssh-host-keys.service:multi-user.target.wants:sshd.service.requires
 uconsole-firstboot.service:multi-user.target.wants
 serial-getty@ttyGS0.service:getty.target.wants
 '

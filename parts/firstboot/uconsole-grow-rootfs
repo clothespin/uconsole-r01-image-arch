@@ -13,7 +13,9 @@ case "$ROOT" in *p4) ;; *) echo "unexpected root $ROOT, doing nothing"; exit 0;;
 DEV=$(lsblk -no PKNAME "$ROOT" | head -1)
 [ -n "$DEV" ] || exit 0
 D=/dev/$DEV
-START=$(blockdev --getstart "$ROOT")
+# util-linux blockdev has no --getstart (measured on the board 2026-11-23:
+# "blockdev: Unknown command: --getstart"), so read the start sector from sysfs.
+START=$(cat "/sys/class/block/$(basename "$ROOT")/start")
 TOTAL=$(blockdev --getsz "$D")
 NEWSZ=$(( TOTAL - START - 2048 ))
 CUR=$(blockdev --getsz "$ROOT")
