@@ -377,14 +377,55 @@ done
 txt=$p4/usr/lib/firmware/brcm/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt
 [ -f "$txt" ] && row INFO firmware-board-file "$(stat -c %s "$txt") bytes, sha256 $(sha256sum < "$txt" | cut -d' ' -f1)"
 
-# --- 10. baked kernel version -------------------------------------------------------------------
+# --- 10. the console: kmscon, its config, the font payload --------------------------------------
+# The device's console is kmscon on tty1 with CommitMono Nerd Font Mono; /etc/kmscon/kmscon.conf is
+# pinned as the console payload (parts/inputs.sh) and the two Powerline Terminus files are the only
+# copy of themselves. Each row below is the difference between a console with block glyphs and one
+# that renders every non-ASCII character as an inverted "?" (uconsole-r01-arch docs/07-traps.md #79).
+if [ -x "$p4/usr/bin/kmscon" ]; then
+	row PASS kmscon-binary "/usr/bin/kmscon present in p4"
+else
+	row FAIL kmscon-binary "p4/usr/bin/kmscon missing: the image carries the config but not the binary that reads it"
+fi
+if [ -f "$p4/usr/lib/systemd/system/kmsconvt@.service" ]; then
+	row PASS kmscon-unit "/usr/lib/systemd/system/kmsconvt@.service present"
+else
+	row FAIL kmscon-unit "no kmsconvt@.service in p4/usr/lib/systemd/system: nothing can start kmscon on a VT"
+fi
+for want in \
+	"etc/kmscon/kmscon.conf - $INPUT_CONSOLE_KMS_CONF_SHA256" \
+	"usr/share/kbd/consolefonts/ter-powerline-v20b-table.psf.gz $INPUT_CONSOLE_FONT_SIZE $INPUT_CONSOLE_FONT_SHA256" \
+	"usr/share/kbd/unimaps/ter-powerline-v20b.uni $INPUT_CONSOLE_UNIMAP_SIZE $INPUT_CONSOLE_UNIMAP_SHA256"; do
+	# three fields per line; splitting the line is the point (SC2086)
+	# shellcheck disable=SC2086
+	set -- $want
+	f=$p4/$1
+	if [ ! -f "$f" ]; then row FAIL "console-${1##*/}" "missing from p4/$1"; continue; fi
+	got=$(sha256sum "$f" | cut -d' ' -f1); size=$(stat -c %s "$f")
+	if [ "$got" = "$3" ] && { [ "$2" = - ] || [ "$size" = "$2" ]; }; then
+		row PASS "console-${1##*/}" "$size bytes, sha256 $got"
+	else
+		row FAIL "console-${1##*/}" "expected ${2/-/any} bytes / $3, found $size / $got"
+	fi
+done
+vc=$p4/etc/vconsole.conf
+if [ -f "$vc" ]; then
+	check vconsole-font "$INPUT_CONSOLE_VCONSOLE_FONT" "$(grep -m1 '^FONT=' "$vc" | cut -d= -f2-)" "/etc/vconsole.conf"
+	check vconsole-unimap "$INPUT_CONSOLE_VCONSOLE_UNIMAP" "$(grep -m1 '^FONT_UNIMAP=' "$vc" | cut -d= -f2-)" "/etc/vconsole.conf"
+else
+	row FAIL vconsole-font "p4/etc/vconsole.conf missing: the console falls back to the kernel's built-in font"
+	row FAIL vconsole-unimap "p4/etc/vconsole.conf missing: no unimap, so every non-ASCII glyph renders as an inverted ?"
+fi
+row INFO kmscon-font "$(find "$p4/usr/share/fonts" -name 'CommitMonoNerdFontMono-*' 2>/dev/null | wc -l) CommitMonoNerdFontMono files under /usr/share/fonts (the family kmscon.conf names)"
+
+# --- 11. baked kernel version -------------------------------------------------------------------
 if [ -f "$p4/usr/lib/uconsole-r01/kernel-version" ]; then
 	check kernel-version "$INPUT_KERNEL_VERSION" "$(tr -d '\n' < "$p4/usr/lib/uconsole-r01/kernel-version")"
 else
 	row FAIL kernel-version "p4/usr/lib/uconsole-r01/kernel-version is missing"
 fi
 
-# --- 11. secrets (DS3 §7) -----------------------------------------------------------------------
+# --- 12. secrets (DS3 §7) -----------------------------------------------------------------------
 # Every probe here is privileged: a base rootfs carries 0700/0750 directories (/root, /etc/sudoers.d,
 # /var/lib/iwd) where an unprivileged find reports "nothing there" and the row would pass on a leak.
 leaks=""
@@ -425,7 +466,7 @@ done
 if [ -z "$leaks" ]; then row PASS secrets "no host keys, authorized_keys, /root/.ssh, shell history, *.psk, populated machine-id, unlocked root"
 else row FAIL secrets "leaks:$(printf '%s' "$leaks" | cut -c1-400)"; fi
 
-# --- 12. unit enablement (parts/units.sh, DS3 §4, D20) -----------------------------------------
+# --- 13. unit enablement (parts/units.sh, DS3 §4, D20) -----------------------------------------
 systemd=$p4/etc/systemd/system
 miss=""
 for spec in $R01_UNITS_ENABLED; do
@@ -449,7 +490,7 @@ else
 fi
 row INFO selftest-unit "$([ -f "$systemd/uconsole-selftest.service" ] && echo present || echo absent) (/usr/bin/uconsole-selftest ships from the overlay; it is not built yet)"
 
-# --- 13. what this image cannot answer ----------------------------------------------------------
+# --- 14. what this image cannot answer ----------------------------------------------------------
 if [ "$has_base" = 1 ]; then
 	row PASS base-rootfs "base rootfs present: sbin-init, etc-shadow, etc-hostname and base-units above judge what that tree is"
 else

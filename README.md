@@ -6,7 +6,8 @@ card, and the only one that ships a `.img`. Created in WBS **R0** (`16-publish-w
 topology design **`design-repos.md` §4.4** — that design is the source of every rule below.
 
 **R4a state: the builder exists and an image was built and verified on the build host.**
-`scripts/make-image.sh` turns three hash-pinned inputs into a 4096 MiB sparse `.img` (159 MiB on
+`scripts/make-image.sh` turns three hash-pinned inputs — plus the console payload, which none of the
+three carries — into a 4096 MiB sparse `.img` (159 MiB on
 disk); `scripts/verify-image.sh` re-reads that file and prints one PASS/FAIL/SKIP row per contract
 clause; `tests/run-tests.sh` proves the failure side — a missing or substituted input stops the
 build with exit 3 and writes nothing. **Nothing here has been flashed or booted, and no CI job has
@@ -54,7 +55,8 @@ scripts/write-image.sh --target /dev/sdb --image out/<img> --yes       # write, 
 scripts/mk-card.sh --target /dev/sdb --image <known-good img> --yes    # the recovery direction
 ```
 
-Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--bootloader` / `--no-bootloader`,
+Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--console-repo`, `--bootloader` /
+`--no-bootloader`,
 `--dtb-variant board|bt`, `--scratch`). Heavy scratch goes to `$HOME/projects/.scratch/r4a`, never
 `/tmp`; a failed build keeps its work directory and prints where.
 
@@ -112,24 +114,69 @@ It also refuses to start on a tree that is not an Arch rootfs (exit 3, before a 
 and an executable `usr/bin/pacman`. A vendor image's rootfs is Ubuntu, and laying one in would produce
 an image that is not this project's work at all. `tests/run-tests.sh` holds that refusal as a case.
 
-Built once, on the build host, from the captured card rootfs in the lab tree — the artefact is
-git-ignored (`*.img`) and its sha256 is recorded here so a later build can be told apart from this one:
+Built twice, on the build host, from the captured card rootfs in the lab tree — the artefact is
+git-ignored (`*.img`) and its sha256 is recorded here so a later build can be told apart from an
+earlier one. The first build is kept in `out/prev-20261122-2328/`; the current one:
 
 | field | value |
 |---|---|
 | artefact | `out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img` |
 | size | 4294967296 B logical (4096 MiB sparse, 2.2 GiB on disk) |
-| sha256 | `0d410c5f0f34bb955fb2ad9fdd46d767ff008570b76500547c0ebf2f760c9e2f` |
-| base tree | `uconsole-r01-arch/export/` (the captured card rootfs, ~2.0 GiB, 53518 entries) |
-| marker | `/TESTBED-IMAGE`, built `2026-11-23T07:36:18Z` |
-| verifier | 26 rows PASS, 2 FAIL, **0 SKIP** — the SKIPs the release path cannot answer (`etc-shadow`,
+| sha256 | `34a28a3570899d8c2742922cf4c89056e108514a8af4b889f17dfa447c1c3673` |
+| base tree | `uconsole-r01-arch/export/` (the captured card rootfs, ~2.0 GiB, 54146 entries, 207
+  pacman packages — kmscon and the CommitMono font were added to it, below) |
+| marker | `/TESTBED-IMAGE`, built `2026-11-23T08:33:52Z` |
+| verifier | 33 rows PASS, 2 FAIL, **0 SKIP** — the SKIPs the release path cannot answer (`etc-shadow`,
   `base-rootfs`) are judged here |
+| superseded | `0d410c5f0f34bb955fb2ad9fdd46d767ff008570b76500547c0ebf2f760c9e2f` (26 PASS / 2 FAIL: the
+  p4 that image carried had no `usr/bin/kmscon` and no Powerline font, the defect the console step below fixed) |
 
 The two FAILs are the point, not a defect to hide: `etc-shadow` finds root's field is a 73-char
 password hash rather than the `!`/`*` DS3 §7 requires, and `secrets` names `/root/.ssh`, the two
 `iwd` profiles and the `cpi` user. A design with those in it cannot be released, which is exactly why
 this mode's output never leaves the lab. Nothing here has been flashed or booted: a testbed image
 proves the chain up to the flash, and the board is the only place the rest gets proved.
+
+### The base tree's console packages (one-time, 2026-11-23)
+
+`--testbed-base` lays in whatever the capture holds, and the capture predates the console the card
+runs today: no `usr/bin/kmscon`, no kmscon unit, and an `etc/vconsole.conf` naming `ter-u20b`. This
+repo is not allowed to fix that (a build must not know what a package split is, parts/inputs.sh), so
+the tree was brought forward once, in the tree itself, with `pacman` from the mirror its own
+`etc/pacman.d/mirrorlist` names. No `-Sy`: the packages resolve from the tree's sync databases, so
+nothing already installed gets upgraded.
+
+```sh
+EXP=~/projects/uconsole-r01-arch/export      # export/ is git-ignored: the change is in the tree, not in git
+cp /etc/resolv.conf "$EXP/etc/resolv.conf"    # the tree's is the stub-resolv.conf symlink, dangling here
+mkdir -p ~/projects/.scratch/pacman-pkg
+sudo mount --bind ~/projects/.scratch/pacman-pkg "$EXP/var/cache/pacman/pkg"   # must be a mount point
+for d in proc sys dev; do sudo mount --bind /$d "$EXP/$d"; done
+sed 's/^CheckSpace/#CheckSpace/' "$EXP/etc/pacman.conf" > "$EXP/tmp/pacman-nospace.conf"
+sudo chroot "$EXP" /bin/bash -c \
+  'pacman --config /tmp/pacman-nospace.conf -S --noconfirm --needed kmscon otf-commit-mono-nerd'
+```
+
+`CheckSpace` is off for that one run because the check looks for a mount point named `/` in
+`/proc/self/mounts`, and inside a chroot `/proc` is the host's — where `/` is not a mount point of
+the tree. The cachedir bind-mount is what lets the download check pass, and it also keeps the 5.89
+MiB of packages in `~/.scratch/pacman-pkg/` for a re-run.
+
+The transaction installed eight packages (199 -> 207) from `$HOME/projects/.scratch/pacman-pkg/`:
+kmscon 10.1.0-1, kmscon-terminfo 10.1.0-1, libdrm 2.4.134-1, libpciaccess 0.19-1, libtsm 4.8.0-1,
+libxkbcommon 1.13.2-1, xkeyboard-config 2.49-1, otf-commit-mono-nerd 3.5.1-2. The package archives
+that pin them (`sha256` of the two named on the command line, from the same mirror the arch repo's
+`scripts/provision.sh` installs them by name):
+`kmscon-10.1.0-1-riscv64.pkg.tar.zst`
+`986574ee4c39052b4aa1d610f16b929b4322d95aafda4cec4a6f568269e9c98d` and
+`otf-commit-mono-nerd-3.5.1-2-any.pkg.tar.zst`
+`62d6fa2a3d3caf7319eadff3d81dbaf8947b0c0319a3a26888313e15a196e1b6`. After the run
+`ldd /usr/bin/kmscon` inside the tree reported no unresolved library, and `usr/bin/kmscon` is
+`ELF 64-bit LSB pie executable, UCB RISC-V … dynamically linked`.
+
+Undo: `pacman -R kmscon otf-commit-mono-nerd` inside the same chroot, then restore
+`etc/resolv.conf` as the `../run/systemd/resolve/stub-resolv.conf` symlink and unmount. What the run
+leaves behind besides the packages: `var/lib/pacman/local` and `var/log/pacman.log` entries.
 
 ## Writing a card, and recovering one (R4c)
 

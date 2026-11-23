@@ -58,6 +58,8 @@ usage() {
 options:
   --kernel-pkg PATH     kernel package, E2 (default: $(input_default_kernel_pkg))
   --overlay-repo PATH   uconsole-r01-rootfs-arch checkout, E3 (default: $(input_default_overlay_repo))
+  --console-repo PATH   uconsole-r01-arch checkout the console payload comes from: /etc/kmscon/kmscon.conf
+                        and diag/consolefont/ (default: $(input_default_console_repo))
   --bootloader PATH     vendor boot region, D15 (.bin or .xz; default: $(input_default_bootloader))
   --no-bootloader       leave bytes 8192..32 MiB zero-filled: DS3 §1's published, redistributable form
   --rootfs PATH         base rootfs tarball (tar or tar.zst) to unpack into p4 before the overlay.
@@ -79,6 +81,7 @@ EOF
 
 kernel_pkg=$(input_default_kernel_pkg)
 overlay_repo=$(input_default_overlay_repo)
+console_repo=$(input_default_console_repo)
 bootloader=$(input_default_bootloader)
 bootloader_mode=embed
 rootfs=""
@@ -94,6 +97,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--kernel-pkg) kernel_pkg=${2:?--kernel-pkg needs a path}; shift 2 ;;
 		--overlay-repo) overlay_repo=${2:?--overlay-repo needs a path}; shift 2 ;;
+		--console-repo) console_repo=${2:?--console-repo needs a path}; shift 2 ;;
 		--bootloader) bootloader=${2:?--bootloader needs a path}; shift 2 ;;
 		--no-bootloader) bootloader_mode=zero; bootloader=""; shift ;;
 		--rootfs) rootfs=${2:?--rootfs needs a path}; shift 2 ;;
@@ -213,6 +217,25 @@ got=$(sha256sum -- "$manifest" | cut -d' ' -f1)
 [ "$got" = "$INPUT_OVERLAY_MANIFEST_SHA256" ] || input_fatal "rootfs overlay manifest (E3)" "$manifest" \
 	"sha256 $INPUT_OVERLAY_MANIFEST_SHA256 (got $got)" "uconsole-r01-rootfs-arch (--overlay-repo)"
 note "overlay manifest $(printf '%s' "$got")  $manifest"
+
+# The console payload: /etc/kmscon/kmscon.conf and the Powerline Terminus font + unimap, three files
+# from the arch tree, each by hash. The kmscon binary is not one of them — it is a package the base
+# rootfs carries (uconsole-r01-arch scripts/provision.sh), so this build cannot add it.
+for spec in \
+	"rootfs/etc/kmscon/kmscon.conf $INPUT_CONSOLE_KMS_CONF_SHA256" \
+	"diag/consolefont/ter-powerline-v20b-table.psf.gz $INPUT_CONSOLE_FONT_SHA256" \
+	"diag/consolefont/ter-powerline-v20b.uni $INPUT_CONSOLE_UNIMAP_SHA256"; do
+	# two fields per line; splitting the line is the point (SC2086)
+	# shellcheck disable=SC2086
+	set -- $spec
+	path=$console_repo/$1
+	[ -f "$path" ] || input_fatal "console payload" "$path" "sha256 $2" \
+		"uconsole-r01-arch's rootfs/etc/kmscon/ and diag/consolefont/ (--console-repo)"
+	got=$(sha256sum -- "$path" | cut -d' ' -f1)
+	[ "$got" = "$2" ] || input_fatal "console payload" "$path" "sha256 $2 (got $got)" \
+		"uconsole-r01-arch (--console-repo)"
+	note "console         $got  ${1##*/}"
+done
 
 if [ "$bootloader_mode" = embed ]; then
 	[ -f "$bootloader" ] || input_fatal "vendor boot region (D15)" "$bootloader" \
@@ -430,6 +453,20 @@ $SUDO tar --zstd -xf "$kernel_pkg" -C "$WORK/mnt/p4" \
 	--exclude=.PKGINFO --exclude=.MTREE --exclude=.BUILDINFO --exclude=.INSTALL
 note "kernel package installed: usr/lib/modules/$kernel_ver"
 $SUDO env TMPDIR="$WORK/tmp" "$overlay_repo/scripts/apply-overlay.sh" "$WORK/mnt/p4" | sed 's/^/   /'
+# The console the device runs: kmscon's config plus the Powerline Terminus font and its unimap,
+# installed after the overlay so the pinned bytes from --console-repo are what lands. FONT_UNIMAP is
+# written explicitly: the packaged ter-powerline-v20b has no Unicode table (PSF2 flags=0).
+$SUDO install -Dm644 "$console_repo/rootfs/etc/kmscon/kmscon.conf" \
+	"$WORK/mnt/p4/etc/kmscon/kmscon.conf"
+$SUDO install -Dm644 "$console_repo/diag/consolefont/ter-powerline-v20b-table.psf.gz" \
+	"$WORK/mnt/p4/usr/share/kbd/consolefonts/ter-powerline-v20b-table.psf.gz"
+$SUDO install -Dm644 "$console_repo/diag/consolefont/ter-powerline-v20b.uni" \
+	"$WORK/mnt/p4/usr/share/kbd/unimaps/ter-powerline-v20b.uni"
+printf 'KEYMAP=us\nFONT=%s\nFONT_UNIMAP=%s\n' \
+	"$INPUT_CONSOLE_VCONSOLE_FONT" "$INPUT_CONSOLE_VCONSOLE_UNIMAP" \
+	| $SUDO tee "$WORK/mnt/p4/etc/vconsole.conf" >/dev/null
+$SUDO chmod 644 "$WORK/mnt/p4/etc/vconsole.conf"
+note "console installed: /etc/kmscon/kmscon.conf, /etc/vconsole.conf, consolefonts/ + unimaps/"
 # DS3 §7: host keys are generated on first boot, never shipped.
 $SUDO rm -f "$WORK/mnt/p4"/etc/ssh/ssh_host_*
 # The §4 first-boot machine plus the selftest unit: this repo's own content, installed after the

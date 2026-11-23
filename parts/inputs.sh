@@ -1,6 +1,7 @@
 # Every external input of this image, declared by checksum and nothing else — design-repos.md §3.2
 # ("the image consumes released artefacts and must not know what a patch, a config symbol or a
-# package split is"), edges E2 and E3, plus the boot region of decision D15.
+# package split is"), edges E2 and E3, the boot region of decision D15, and the console payload
+# (below).
 #
 # scripts/make-image.sh verifies each pin before it writes a byte; a missing or mismatching input
 # is a FATAL naming the input and the expected hash (exit 3). scripts/verify-image.sh re-checks the
@@ -48,6 +49,26 @@ input_default_bootloader() {
 	printf '%s' "${UC_R01_BOOTLOADER:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-arch/pkg/backup.bin.xz}"
 }
 
+# The console the device actually runs: /etc/kmscon/kmscon.conf from the arch tree's rootfs overlay
+# (one copy, not a second hand-maintained one) and the Powerline-patched Terminus font + its unimap.
+# Neither font file is in an official repo, and the packaged `ter-powerline-v20b` carries no Unicode
+# table at all (PSF2 flags=0), so setfont would clear the console unimap and every non-ASCII glyph
+# would render as an inverted "?" (uconsole-r01-arch docs/07-traps.md #79). Pinned one hash per
+# file, because these three are copied into p4 and nothing in this repo can regenerate them.
+INPUT_CONSOLE_KMS_CONF_SHA256=752836ee94ed399f6475416c00f6464d4a04d728ce80cbc1a2513f97ece2baca
+INPUT_CONSOLE_FONT_SHA256=db1c69015d88db4e7850ac39251e7f340c72658442b7fecdf5c055f1d72f28a8
+INPUT_CONSOLE_FONT_SIZE=4634
+INPUT_CONSOLE_UNIMAP_SHA256=8c7a77f89fcee71848b76c37be9a8e67ea93f768c98553f1325630af69473e0e
+INPUT_CONSOLE_UNIMAP_SIZE=7751
+# /etc/vconsole.conf, written by make-image.sh (FONT_UNIMAP is what keeps the mapping independent
+# of the font file's own table). verify-image.sh compares the file against these two lines, not a
+# whole-file hash, so a spare KEYMAP line does not fail an otherwise correct console.
+INPUT_CONSOLE_VCONSOLE_FONT=ter-powerline-v20b-table.psf.gz
+INPUT_CONSOLE_VCONSOLE_UNIMAP=/usr/share/kbd/unimaps/ter-powerline-v20b.uni
+input_default_console_repo() {
+	printf '%s' "${UC_R01_CONSOLE_REPO:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-arch}"
+}
+
 inputs_table() {
 	cat <<EOF
 input            pin (sha256)                                                       default path
@@ -56,5 +77,8 @@ kernel package   ${INPUT_KERNEL_PKG_SHA256}  $(input_default_kernel_pkg)
 rootfs overlay   ${INPUT_OVERLAY_MANIFEST_SHA256}  $(input_default_overlay_repo)/files.sha256
 boot region      ${INPUT_BOOTLOADER_SHA256}  $(input_default_bootloader)
                  (${INPUT_BOOTLOADER_LEN} bytes uncompressed; .xz accepted)
+console payload  ${INPUT_CONSOLE_KMS_CONF_SHA256}  $(input_default_console_repo)/rootfs/etc/kmscon/kmscon.conf
+                 ${INPUT_CONSOLE_FONT_SHA256}  $(input_default_console_repo)/diag/consolefont/ter-powerline-v20b-table.psf.gz
+                 ${INPUT_CONSOLE_UNIMAP_SHA256}  $(input_default_console_repo)/diag/consolefont/ter-powerline-v20b.uni
 EOF
 }
