@@ -15,18 +15,26 @@ DEV=$(lsblk -no PKNAME "$ROOT" | head -1)
 D=/dev/$DEV
 # util-linux blockdev has no --getstart (measured on the board 2026-11-23:
 # "blockdev: Unknown command: --getstart"), so read the start sector from sysfs.
-START=$(cat "/sys/class/block/$(basename "$ROOT")/start")
+# $ROOT is /dev/root, a symlink: resolve it or /sys/class/block/root does not exist.
+REAL=$(readlink -f "$ROOT")
+START=$(cat "/sys/class/block/$(basename "$REAL")/start")
 TOTAL=$(blockdev --getsz "$D")
 NEWSZ=$(( TOTAL - START - 2048 ))
 CUR=$(blockdev --getsz "$ROOT")
-if [ "$NEWSZ" -le "$CUR" ]; then echo "already full size ($CUR sectors)"; exit 0; fi
+if [ "$NEWSZ" -le "$CUR" ]; then
+	echo "already full size ($CUR sectors)"
+	touch /root/.rootfs-grown
+	exit 0
+fi
 echo "growing $ROOT: $CUR -> $NEWSZ sectors on $D"
 # util-linux sfdisk has no --part-size either (measured 2026-11-23: "sfdisk: unrecognized
 # option '--part-size'").  Write the entry explicitly with an absolute start so that a
 # grown partition can never move, which would destroy the filesystem.
 printf 'start=%s, size=%s, type=83\n' "$START" "$NEWSZ" | \
 	sfdisk --no-reread --force --no-tell-kernel "$D" -N 4
-partx --update "$D"
+partx --update "$D" || true
+udevadm settle
+sleep 1
 resize2fs "$ROOT"
 touch /root/.rootfs-grown
 echo "root filesystem grown; this script will not run again"
