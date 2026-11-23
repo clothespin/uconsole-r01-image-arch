@@ -538,6 +538,14 @@ if [ -x "$p4/usr/local/bin/uconsole-status" ] && [ -f "$p4/etc/profile.d/00-ucon
 else
 	row FAIL login-panel "usr/local/bin/uconsole-status and etc/profile.d/00-uconsole-status.sh must both exist"
 fi
+# A portable device must not wait for a link at boot: this unit sat for its full timeout and
+# then failed on every r01.4 boot.  It has to be masked, not merely disabled.
+wo="$p4/etc/systemd/system/systemd-networkd-wait-online.service"
+if [ -L "$wo" ] && [ "$(readlink "$wo")" = /dev/null ]; then
+	row PASS no-wait-online "systemd-networkd-wait-online masked (boot never waits for a link)"
+else
+	row FAIL no-wait-online "systemd-networkd-wait-online must be masked to /dev/null in the image"
+fi
 # Two classes of defect that a captured rootfs brings with it and that only show up on the
 # hardware: a script shipped without its executable bit, and a package missing entirely.
 # Both were live bugs on the r01.4 card (clatd 203/EXEC; gpioset/qmicli "command not found").

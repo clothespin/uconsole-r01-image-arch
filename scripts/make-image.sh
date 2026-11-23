@@ -592,6 +592,19 @@ for unit in $R01_UNITS_NEVER_ENABLED; do
 done
 note "not enabled:$(printf '%s' "$R01_UNITS_NEVER_ENABLED" | tr -s ' \n' ' ' | sed 's/ $//')  (D20 — 4G/GNSS/battery/selftest stay off until r01-4g-on)"
 
+# systemd-networkd-wait-online is wrong for a portable device: boot must not wait for a link that
+# may not exist (operator, 2026-11-23: "don't wait for online at all, this is a portable device").
+# On the r01.4 card it sat for its full timeout and then failed every boot.  Masked, not just
+# disabled, so nothing can pull it back in through network-online.target.
+mask=/etc/systemd/system/systemd-networkd-wait-online.service
+if $SUDO test -e "$WORK/mnt/p4$mask" || $SUDO test -L "$WORK/mnt/p4$mask"; then
+	$SUDO rm -f "$WORK/mnt/p4$mask"
+fi
+$SUDO mkdir -p "$WORK/mnt/p4$(dirname "$mask")"
+$SUDO ln -sfn /dev/null "$WORK/mnt/p4$mask"
+$SUDO rm -f "$WORK/mnt/p4/etc/systemd/system/network-online.target.wants/systemd-networkd-wait-online.service"
+note "masked systemd-networkd-wait-online (portable device: never wait for a link at boot)"
+
 # The marker is the image's own statement that it is not a release: it travels with the bytes, so
 # nobody has to remember the command line that made it (verify-image.sh reads it back and says so).
 if [ -n "$testbed_base" ]; then
