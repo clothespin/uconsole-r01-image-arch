@@ -177,12 +177,23 @@ if [ -n "$expect_serial" ] && [ "$t_serial" != "$expect_serial" ]; then
 	refuse target-serial-mismatch "$target reports serial '${t_serial:-(none)}' but --expect-serial is '$expect_serial' — this is not the card"
 fi
 
+if [ "$(id -u)" = 0 ]; then SUDO=""; else SUDO=${SUDO:-sudo -n}; fi
+$SUDO true 2>/dev/null || die "writing needs root (dd/blockdev) and '$SUDO' is not available"
+
+# A card that cannot be read is not a card that can be written.  The 59 GB card on 2026-11-24
+# reported its full size from CSD while every read of sector 0 failed with "Unrecovered read
+# error", so the write ran for over a minute and only the read-back discovered the truth.
+# Read the first and last MiB before touching anything.
+for probe_at in 0 $(( $(cat "/sys/block/$tname/size" 2>/dev/null || echo 0) - 2048 )); do
+	[ "$probe_at" -ge 0 ] || continue
+	$SUDO dd if="$target" bs=512 skip="$probe_at" count=2048 of=/dev/null status=none 2>/dev/null \
+		|| refuse target-unreadable "$target cannot be read at sector $probe_at (I/O error): the card is failing, use another one"
+done
+note "pre-flight read ok (first and last MiB readable)"
+
 if [ "$(realpath -e -- "$target")" = "$(realpath -e -- "$image")" ]; then
 	refuse target-is-image "$target is the image being written"
 fi
-
-if [ "$(id -u)" = 0 ]; then SUDO=""; else SUDO=${SUDO:-sudo -n}; fi
-$SUDO true 2>/dev/null || die "writing needs root (dd/blockdev) and '$SUDO' is not available"
 
 # the disk this host is running from — first, because it is the refusal with no override, and it
 # explains the mount that would otherwise be reported as merely "mounted". Only the boot-critical

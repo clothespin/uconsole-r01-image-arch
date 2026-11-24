@@ -18,6 +18,12 @@
 # procedure lives in docs/write-and-recover.md §7, and each step names the file it came from.
 set -uo pipefail
 
+
+# A device name is not an identity (trap 128).  Refuse to write without the disk's
+# ID_SERIAL_SHORT, and check it against what the caller expected.
+LIBDIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "$LIBDIR/lib/target-identity.sh" ]; then . "$LIBDIR/lib/target-identity.sh"
+else . "$LIBDIR/../../uconsole-r01-image/scripts/lib/target-identity.sh"; fi
 prog=mk-card
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 

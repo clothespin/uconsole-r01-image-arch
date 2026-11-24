@@ -18,6 +18,7 @@ TARGET=""; IMAGE=""; CMDLINE=""
 while [ $# -gt 0 ]; do
 	case $1 in
 	--target) TARGET=$2; shift 2 ;;
+	--expect-serial) EXPECT_SERIAL=$2; shift 2 ;;
 	--image) IMAGE=$2; shift 2 ;;
 	--cmdline) CMDLINE=$2; shift 2 ;;
 	-h|--help) sed -n '2,12p' "$0"; exit 0 ;;
@@ -27,7 +28,15 @@ done
 
 [ -n "$CMDLINE" ] || CMDLINE=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' parts/cmdline)
 [ -n "$CMDLINE" ] || { echo "no command line to write" >&2; exit 2; }
+. "$(dirname "$0")/lib/target-identity.sh"
 if [ -n "$TARGET" ] && [ -n "$IMAGE" ]; then echo "give --target or --image, not both" >&2; exit 2; fi
+# A device name is not an identity (trap 128).  Writing to the wrong disk here means
+# patching someone else's bootloader.
+if [ -n "$TARGET" ]; then
+	dev_identity "$TARGET"
+	[ -n "${EXPECT_SERIAL:-}" ] || { echo "patch-cmdline: give --expect-serial <ID_SERIAL_SHORT> with --target" >&2; exit 1; }
+	require_serial "$TARGET" "$EXPECT_SERIAL" || exit 1
+fi
 [ -n "$TARGET" ] || [ -n "$IMAGE" ] || { echo "need --target or --image" >&2; exit 2; }
 
 # p3 geometry from parts/layout.sh: it prints "slot start size type bootable" lines.
