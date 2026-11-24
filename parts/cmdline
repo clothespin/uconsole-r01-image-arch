@@ -4,10 +4,12 @@
 # only as /chosen/bootargs in the device tree: it is compiled into uconsole-r01.dtb on p3 at build
 # time by scripts/make-image.sh, and nothing on the card carries it in text form.
 #
-# console=ttyGS0 is the USB gadget, listed BEFORE tty0 so the panel stays /dev/console
-# (the last console= wins) while the kernel log is mirrored to the serial channel.  A boot
-# that fails before userland is otherwise invisible: on 2026-11-24 the panel showed a blank
-# echoing VT and the serial console said nothing, because ttyGS0 was not a kernel console.
+# There is deliberately NO console=ttyGS0.  The legacy g_serial gadget is the ACM function,
+# and only f_serial (the vendor-specific one) registers a kernel console: console=ttyGS0
+# therefore registers nothing.  Worse, on 2026-11-24 an image carrying it produced a boot that
+# printed NOTHING - not to the panel either - which is what printk does when it blocks on a
+# console for which no reader is attached.  Early-boot visibility is obtained from the journal on
+# p4 and from getty@tty2 instead (see parts/units.sh).
 #
 # Exactly the line DS3 §3 records as published, which differs from the lab dtbs on purpose:
 #   - no console=ttyS0. With ttyS0 listed after tty0 the serial port becomes /dev/console,
@@ -19,4 +21,4 @@
 # root= stays a block path and not a PARTUUID: the vendor name_to_dev_t() accepts only GPT-style
 # PARTUUIDs and this table is DOS. panic=-1 freezes on panic so the panel keeps the oops text;
 # systemd.crash_action=freeze stops systemd from resetting the machine on a fatal PID 1 error.
-earlycon=sbi console=ttyGS0 console=tty0 clk_ignore_unused loglevel=4 fbcon=rotate:1 cma=8M net.ifnames=0 root=/dev/mmcblk0p4 rootwait rootfstype=ext4 rw panic=-1 systemd.crash_action=freeze
+earlycon=sbi console=tty0 clk_ignore_unused loglevel=7 systemd.log_level=debug fbcon=rotate:1 cma=8M net.ifnames=0 root=/dev/mmcblk0p4 rootwait rootfstype=ext4 rw panic=-1 systemd.crash_action=freeze

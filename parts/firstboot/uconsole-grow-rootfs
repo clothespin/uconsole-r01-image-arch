@@ -17,11 +17,22 @@ D=/dev/$DEV
 # "blockdev: Unknown command: --getstart"), so read the start sector from sysfs.
 # $ROOT is /dev/root, a symlink: resolve it or /sys/class/block/root does not exist.
 REAL=$(readlink -f "$ROOT")
-START=$(cat "/sys/class/block/$(basename "$REAL")/start")
-TOTAL=$(blockdev --getsz "$D")
+# Every value below is read from sysfs or blockdev and used to build an sfdisk
+# command line.  A missing file used to leave the variable empty, and shell
+# arithmetic treats empty as 0: START="" made NEWSZ the whole card, which is how a
+# table with one 4 GiB partition (start 2048, size TOTAL-2048) appeared on a card
+# that was already grown - observed 2026-11-24 on the 59 GB card, which then would
+# not boot.  Validate first, and do nothing if the files are not there.
+START=$(cat "/sys/class/block/$(basename "$REAL")/start" 2>/dev/null || echo "")
+TOTAL=$(blockdev --getsz "$D" 2>/dev/null || echo "")
+CUR=$(blockdev --getsz "$ROOT" 2>/dev/null || echo "")
+case "$START$TOTAL$CUR" in
+*[!0-9]*|'') echo "grow-rootfs: cannot read start/total/current size (start=$START total=$TOTAL cur=$CUR), doing nothing"; exit 0 ;;
+esac
+[ "$START" -gt 0 ] || { echo "grow-rootfs: start sector is 0, doing nothing"; exit 0; }
 NEWSZ=$(( TOTAL - START - 2048 ))
-CUR=$(blockdev --getsz "$ROOT")
-if [ "$NEWSZ" -le "$CUR" ]; then
+# Only ever grow, never rewrite an equal or smaller entry.
+if [ "$NEWSZ" -le $(( CUR + 2048 )) ]; then
 	echo "already full size ($CUR sectors)"
 	touch /root/.rootfs-grown
 	exit 0
@@ -35,6 +46,13 @@ printf 'start=%s, size=%s, type=83\n' "$START" "$NEWSZ" | \
 partx --update "$D" || true
 udevadm settle
 sleep 1
+# Prove the table still has the three partitions we boot from.  If it does not,
+# say so loudly: a silent table rewrite is what left a card unbootable.
+if ! sfdisk -d "$D" 2>/dev/null | grep -q ', type=83' || [ "$(sfdisk -d "$D" 2>/dev/null | grep -c '^/dev')" -lt 3 ]; then
+	echo "grow-rootfs: FAILED - partition table no longer has the expected entries:" >&2
+	sfdisk -d "$D" >&2 || true
+	exit 1
+fi
 resize2fs "$ROOT"
 touch /root/.rootfs-grown
 echo "root filesystem grown; this script will not run again"
