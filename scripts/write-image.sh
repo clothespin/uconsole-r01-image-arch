@@ -46,12 +46,15 @@ usage: write-image.sh --target /dev/sdX [--yes] [--image PATH] [--sums PATH] [--
   --image PATH   image to write (default: newest out/*.img)
   --sums PATH    SHA256SUMS to check it against (default: <image dir>/SHA256SUMS)
   --target DEV   whole disk to write (e.g. /dev/sdb, /dev/mmcblk0)
+  --expect-serial S
+                 the target's own serial (udev ID_SERIAL_SHORT) — required for a real write
+  --show         print what the target is and stop (no write)
   --yes          required for a real write
   --dry-run      print every command, run none (the digest is still checked: it is a read)
 EOF
 }
 
-image="" sums="" target="" yes=0 dry_run=0
+image="" sums="" target="" yes=0 dry_run=0 expect_serial="" show_only=0
 while [ $# -gt 0 ]; do
 	case $1 in
 		--image|--sums|--target)
@@ -63,6 +66,8 @@ while [ $# -gt 0 ]; do
 			esac
 			shift 2
 			;;
+		--expect-serial) expect_serial=$2; shift 2 ;;
+		--show) show_only=1; shift ;;
 		--yes) yes=1; shift ;;
 		--dry-run) dry_run=1; shift ;;
 		-h|--help) usage; exit 0 ;;
@@ -139,6 +144,37 @@ if [ ! -e "/sys/block/$tname" ]; then
 		sd[a-z]*|nvme[0-9]*n[0-9]*|mmcblk[0-9]*|loop[0-9]*|vd[a-z]*) : ;;
 		*) refuse target-not-whole-disk "cannot classify $target as a whole disk (no /sys/block/$tname)" ;;
 	esac
+fi
+
+# --- identity ------------------------------------------------------------------------------------
+# A device name is not an identity.  On 2026-11-24 /dev/sdc was the operator's SanDisk USB stick
+# while the card reader (/dev/sdb) held no card at all; the stick still carried the labels this
+# tool had written to the *card* the day before, so checking labels was circular and the stick was
+# overwritten.  The serial is the one property the device reports that nothing here wrote, so it is
+# what decides.  Everything is printed before the write so a wrong target is visible, not inferred.
+dev_serial() { cat "/sys/block/$1/serial" 2>/dev/null || \
+	udevadm info --query=property --name="/dev/$1" 2>/dev/null | sed -n 's/^ID_SERIAL_SHORT=//p' | head -1; }
+dev_model() { sed 's/ *$//' "/sys/block/$1/device/model" 2>/dev/null; }
+dev_gib() { printf '%s' $(( $(cat "/sys/block/$1/size" 2>/dev/null || echo 0) / 2097152 )); }
+
+t_serial=$(dev_serial "$tname")
+t_model=$(dev_model "$tname")
+t_gib=$(dev_gib "$tname")
+cat >&2 <<EOF
+write-image: target identity
+   device : $target
+   model  : ${t_model:-(unknown)}
+   serial : ${t_serial:-(none reported)}
+   size   : ${t_gib} GiB
+   now on : $(lsblk -no LABEL "$target" 2>/dev/null | sed '/^$/d' | tr '\n' ' ' || true)
+EOF
+[ "$t_gib" -ge 4 ] || refuse target-too-small "$target reports ${t_gib} GiB; the image alone is 4 GiB and a card must hold it plus slack"
+[ "$show_only" = 1 ] && { echo "write-image: --show given, nothing written"; exit 0; }
+if [ "$yes" = 1 ] && [ -z "$expect_serial" ]; then
+	refuse expect-serial-missing "refusing to write without --expect-serial: pass the serial printed above once you have confirmed it is the card (a device name is not an identity)"
+fi
+if [ -n "$expect_serial" ] && [ "$t_serial" != "$expect_serial" ]; then
+	refuse target-serial-mismatch "$target reports serial '${t_serial:-(none)}' but --expect-serial is '$expect_serial' — this is not the card"
 fi
 
 if [ "$(realpath -e -- "$target")" = "$(realpath -e -- "$image")" ]; then
