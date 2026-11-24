@@ -84,9 +84,10 @@ Boot-script rules (DS3 §3, all asserted by `verify-image.sh`):
 
 First-boot state (DS3 §4, D20): `uconsole-grow-rootfs.service` enabled in `sysinit.target.wants`
 (it must run before the switch-root), `uconsole-firstboot.service` in `multi-user.target.wants`,
-`ssh-host-keys.service` in both `multi-user.target.wants` and `sshd.service.requires`; the thirteen
+`ssh-host-keys.service` in both `multi-user.target.wants` and `sshd.service.requires`; the twelve
 4G/GNSS/battery/selftest units
-are installed and **off** (no enablement symlink anywhere — `units-quiescent` row). Credentials:
+are installed and **off** (no enablement symlink anywhere — `units-quiescent` row). There is no
+clatd any more: the modem's RNDIS firmware NATs IPv4 itself, so the image ships no CLAT. Credentials:
 no host keys, no `authorized_keys`, no `/root/.ssh`, no shell history, no `*.psk`, no populated
 `machine-id`, and root's `shadow` field must stay locked — all checked as rows.
 

@@ -27,12 +27,13 @@ serial-getty@ttyGS0.service:getty.target.wants
 
 # Installed-and-off. Every 4G/GNSS/battery unit the lab disables (DS3 §4, the list in
 # scripts/provision.sh), plus the target itself and the selftest (DS3 §5: "not enabled by default").
-# The user turns 4G on with r01-4g-on; nothing in the image does.
+# The user turns 4G on with r01-4g-on; nothing in the image does.  clatd.service was here until the
+# modem moved to RNDIS firmware: with 1e0e:9011 the module NATs and the host runs no CLAT, so the
+# unit is no longer shipped rather than shipped-and-off.
 R01_UNITS_NEVER_ENABLED='
 uconsole-4g.target
 uconsole-4g-power.service
 uconsole-4g-data.service
-clatd.service
 uconsole-link-dns.timer
 uconsole-4g-gps.service
 gpsd.service

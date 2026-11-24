@@ -18,10 +18,11 @@
 INPUT_KERNEL_VERSION=7.3.5-r01.4
 INPUT_KERNEL_PKGVER=7.3.5.r01.4
 INPUT_KERNEL_PKGREL=2
-# rootfs-extras: file sets of the Arch packages the captured rootfs lacks (libgpiod,
-# libqmi, libmbim, iw, parted, gpsd, perl deps) plus tayga and clatd.  Built on the host by
-# scripts/build-rootfs-extras.sh; provenance in vendor/rootfs-extras.MANIFEST.
-INPUT_EXTRAS_SHA256=4a119a1d36e21f9f43dbb7f3ceb5ba154cf9709217ea2bbdcacc5820f4a1a432
+# rootfs-extras: file sets of the Arch packages the captured rootfs lacks (libgpiod, iw,
+# parted, gpsd, bluez-libs).  Built on the host by scripts/build-rootfs-extras.sh; provenance in
+# vendor/rootfs-extras.MANIFEST.  The QMI client and the CLAT (libqmi, tayga, clatd, perl deps)
+# left with the modem's move to RNDIS firmware: usb0 carries IPv4 by itself.
+INPUT_EXTRAS_SHA256=cbbf7ad380165c25694822d777c7207e0faa1cacdf01b13067c08ca41b642303
 INPUT_KERNEL_PKG_SHA256=574b1717ae1dde147aaf5931b102101201b21e6533f1afc6e07e6d806417d04f
 
 # E3 — the rootfs overlay repo (R3). What is pinned is its shipped-file manifest: files.sha256 is

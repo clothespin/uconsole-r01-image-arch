@@ -548,9 +548,9 @@ else
 fi
 # Two classes of defect that a captured rootfs brings with it and that only show up on the
 # hardware: a script shipped without its executable bit, and a package missing entirely.
-# Both were live bugs on the r01.4 card (clatd 203/EXEC; gpioset/qmicli "command not found").
-# Only files that are *executed* need the bit: everything under /usr/bin, and anything with a
-# shebang.  Data files such as usr/lib/uconsole-r01/kernel-version are read, not run, and a
+# Both were live bugs on the r01.4 card (clatd respawned as 203/EXEC; gpioset "command not
+# found").  Only files that are *executed* need the bit: everything under /usr/bin, and anything
+# with a shebang.  Data files such as usr/lib/uconsole-r01/kernel-version are read, not run, and a
 # previous version of this row failed the build over them.
 miss=""
 while IFS= read -r f; do
@@ -566,24 +566,38 @@ EOF
 [ -z "$miss" ] || row FAIL exec-bits "not executable in the image:$miss"
 [ -n "$miss" ] || row PASS exec-bits "every uconsole-r01/r01-* script is executable in the image"
 miss=""
-for c in ${R01_REQUIRED_COMMANDS:-gpioset gpioget qmicli iw partprobe gpsd gpspipe clatd tayga kmscon nft python3 perl}; do
+for c in ${R01_REQUIRED_COMMANDS:-gpioset gpioget iw partprobe gpsd gpspipe kmscon python3}; do
 	found=$(find "$p4/usr/bin" "$p4/usr/sbin" -maxdepth 1 -name "$c" 2>/dev/null | head -1)
 	[ -n "$found" ] || miss="$miss $c"
 done
 [ -z "$miss" ] || row FAIL required-commands "missing from the image:$miss"
-[ -n "$miss" ] || row PASS required-commands "every command the stack calls is present (gpioset qmicli iw partprobe gpsd clatd tayga kmscon nft)"
+[ -n "$miss" ] || row PASS required-commands "every command the stack calls is present (gpioset iw partprobe gpsd gpspipe kmscon python3)"
 
 # Presence of the command is not enough: gpsd was in the r01.4 image but died at
 # "libbluetooth.so.3: cannot open shared object file", so the whole GNSS pipeline was dead
 # while every file check passed (2026-11-23 23:00).  Check the shared libraries too.
 misslib=""
-for soname in libbluetooth.so.3 libgpiod.so.3 libqmi-glib.so.5 libmbim-glib.so.4 libgudev-1.0.so.0; do
+for soname in libbluetooth.so.3 libgpiod.so.3; do
     # the mounted p4 is root-owned; find as the invoking user silently sees nothing
     $SUDO find "$p4/usr/lib" "$p4/lib" -maxdepth 2 -name "$soname*" 2>/dev/null | grep -q . \
         || misslib="$misslib $soname"
 done
 [ -z "$misslib" ] || row FAIL extras-sonames "not in the image:$misslib"
-[ -n "$misslib" ] || row PASS extras-sonames "vendored binaries' shared libraries present (bluez-libs, libgpiod, libqmi, libmbim, libgudev)"
+[ -n "$misslib" ] || row PASS extras-sonames "vendored binaries' shared libraries present (bluez-libs, libgpiod)"
+# The modem's data path is the RNDIS personality (1e0e:9011) and its driver is built in, so usb0
+# appears with no initramfs and no modprobe.  The trap: `AT+CUSBPIDSWITCH=9011,1,1` answers OK
+# and the device re-enumerates even when CONFIG_USB_NET_RNDIS_HOST is absent - the interface just
+# never appears and nothing logs an error (uconsole-r01-arch docs/07-traps.md #128).  =m would
+# work only if something modprobed it, and nothing does.
+kmod="$WORK/pkg/usr/lib/modules/$kv"
+if grep -qx 'CONFIG_USB_NET_RNDIS_HOST=y' "$kmod/config" 2>/dev/null \
+   && grep -q 'drivers/net/usb/rndis_host\.ko' "$kmod/modules.builtin" 2>/dev/null; then
+	row PASS kernel-rndis-host "CONFIG_USB_NET_RNDIS_HOST=y and rndis_host built in: the modem's usb0 can appear"
+elif grep -qx 'CONFIG_USB_NET_RNDIS_HOST=m' "$kmod/config" 2>/dev/null; then
+	row FAIL kernel-rndis-host "CONFIG_USB_NET_RNDIS_HOST=m: rndis_host is a module and nothing loads it, so usb0 never appears"
+else
+	row FAIL kernel-rndis-host "CONFIG_USB_NET_RNDIS_HOST is not set: switching the modem to 1e0e:9011 yields no usb0 and no error"
+fi
 # The three defects the first r01.3 boot showed, each with a row so a regression cannot hide in a
 # boot log nobody reads: missing regulatory.db, a vendor module list for a BSP that is not running,
 # and the vendor display daemon left enabled.

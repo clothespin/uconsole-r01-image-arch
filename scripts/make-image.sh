@@ -456,9 +456,10 @@ note "kernel package installed: usr/lib/modules/$kernel_ver"
 # Installed BEFORE the overlay so the overlay always wins: the gpsd package ships its own
 # /etc/default/gpsd and the release's version of that file is the one that must land.  Measured on the r01.4
 # card 2026-11-23: `gpioset: command not found` made r01-4g-on fail with "PWRKEY press
-# failed", `qmicli: command not found` put uconsole-4g-data into a restart loop, and
-# clatd was absent entirely, so IPv4-over-cellular could never come up.  The tarball is
-# the file set of those packages, pinned by sha256 and listed in its MANIFEST.
+# failed" and `qmicli: command not found` put uconsole-4g-data into a restart loop.  The tarball
+# is the file set of those packages, pinned by sha256 and listed in its MANIFEST.  It no longer
+# carries a QMI client or a CLAT: the modem's RNDIS firmware (1e0e:9011) gives the host a plain
+# IPv4 lease on usb0, so what is left is the hardware helpers the stack still calls.
 extras="$(dirname "$0")/../vendor/rootfs-extras.tar.zst"
 if [ -f "$extras" ]; then
 	got=$(sha256sum "$extras" | cut -d' ' -f1)
@@ -466,7 +467,7 @@ if [ -f "$extras" ]; then
 	$SUDO tar --zstd -xf "$extras" --no-overwrite-dir -C "$WORK/mnt/p4"
 	note "rootfs extras installed: $(head -1 "$(dirname "$0")/../vendor/rootfs-extras.MANIFEST")"
 else
-	note "WARNING: vendor/rootfs-extras.tar.zst is missing; the image will lack gpioset/qmicli/clatd"
+	note "WARNING: vendor/rootfs-extras.tar.zst is missing; the image will lack gpioset/iw/gpsd"
 fi
 $SUDO env TMPDIR="$WORK/tmp" "$overlay_repo/scripts/apply-overlay.sh" "$WORK/mnt/p4" | sed 's/^/   /'
 # The console the device runs: kmscon's config plus the Powerline Terminus font and its unimap,
