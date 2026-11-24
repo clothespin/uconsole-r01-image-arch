@@ -17,17 +17,18 @@
 # spellings are pinned so neither can drift on its own.
 INPUT_KERNEL_VERSION=7.3.5-r01.4
 INPUT_KERNEL_PKGVER=7.3.5.r01.4
+INPUT_KERNEL_PKGREL=2
 # rootfs-extras: file sets of the Arch packages the captured rootfs lacks (libgpiod,
 # libqmi, libmbim, iw, parted, gpsd, perl deps) plus tayga and clatd.  Built on the host by
 # scripts/build-rootfs-extras.sh; provenance in vendor/rootfs-extras.MANIFEST.
 INPUT_EXTRAS_SHA256=4a119a1d36e21f9f43dbb7f3ceb5ba154cf9709217ea2bbdcacc5820f4a1a432
-INPUT_KERNEL_PKG_SHA256=55da50b7e2c44c2e84c2a6eb096f61e06165e273def83085d8733a0854fbad6d
+INPUT_KERNEL_PKG_SHA256=574b1717ae1dde147aaf5931b102101201b21e6533f1afc6e07e6d806417d04f
 
 # E3 — the rootfs overlay repo (R3). What is pinned is its shipped-file manifest: files.sha256 is
 # what `apply-overlay.sh` verifies before writing, and its own hash is what ties this build to one
 # version of that tree. The base Arch rootfs tarball E3 names does not exist yet (see README);
 # --rootfs accepts it when it does.
-INPUT_OVERLAY_MANIFEST_SHA256=2cec9a9815b523993df3806fc5a33eaf34f1b17b25f4edf01e066c914636763b
+INPUT_OVERLAY_MANIFEST_SHA256=4b69907b5713912adfc484ab450cbf7ac8f7937a3aafcaaebac3eeb1aa746802
 
 # D15 — the vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
 # pkg with an OpenSBI fork and U-Boot 2022.01. Not redistributed from this repo (§2.4, and .gitignore
@@ -44,7 +45,7 @@ INPUT_BOOTLOADER_XZ_SHA256=d88b75a9201fb2582d4b5b5a6e31522847f98e4b4ec32770444bc
 # repository content: nothing in this repo resolves them at build time if they are absent — the
 # build fails with the path and the expected hash instead.
 input_default_kernel_pkg() {
-	printf '%s' "${UC_R01_KERNEL_PKG:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-kernel-arch/packaging/linux-uconsole-r01-${INPUT_KERNEL_PKGVER}-1-riscv64.pkg.tar.zst}"
+	printf '%s' "${UC_R01_KERNEL_PKG:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-kernel-arch/packaging/linux-uconsole-r01-${INPUT_KERNEL_PKGVER}-${INPUT_KERNEL_PKGREL:-1}-riscv64.pkg.tar.zst}"
 }
 input_default_overlay_repo() {
 	printf '%s' "${UC_R01_OVERLAY_REPO:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-rootfs-arch}"
@@ -77,7 +78,7 @@ inputs_table() {
 	cat <<EOF
 input            pin (sha256)                                                       default path
 kernel package   ${INPUT_KERNEL_PKG_SHA256}  $(input_default_kernel_pkg)
-(linux-uconsole-r01-${INPUT_KERNEL_PKGVER}-1-riscv64.pkg.tar.zst, modules $INPUT_KERNEL_VERSION)
+(linux-uconsole-r01-${INPUT_KERNEL_PKGVER}-${INPUT_KERNEL_PKGREL:-1}-riscv64.pkg.tar.zst, modules $INPUT_KERNEL_VERSION)
 rootfs overlay   ${INPUT_OVERLAY_MANIFEST_SHA256}  $(input_default_overlay_repo)/files.sha256
 boot region      ${INPUT_BOOTLOADER_SHA256}  $(input_default_bootloader)
                  (${INPUT_BOOTLOADER_LEN} bytes uncompressed; .xz accepted)
