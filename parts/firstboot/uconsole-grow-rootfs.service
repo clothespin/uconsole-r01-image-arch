@@ -1,10 +1,20 @@
 [Unit]
 # DS3 §4 unit 1. Before sysinit.target, because every later unit writes logs onto a filesystem that
 # must already be full size.
-Description=Grow the uConsole R-01 root partition to fill the card
+#
+# OPT-IN, deliberately: growing rewrites the partition table, and the first version of this script
+# did that with an empty variable and left a card unbootable (2026-11-24).  A card that never grows
+# boots the way it was flashed, so this runs only when someone asks for it:
+#
+#     sudo touch /etc/uconsole-r01/grow-rootfs
+#     sudo systemctl start uconsole-grow-rootfs
+#
+# and after a successful run the flag below means it never happens again.
+Description=Grow the uConsole R-01 root partition to fill the card (opt-in)
 DefaultDependencies=no
 After=systemd-udev-trigger.service systemd-udevd.service
 Before=sysinit.target
+ConditionPathExists=/etc/uconsole-r01/grow-rootfs
 ConditionPathExists=!/root/.rootfs-grown
 ConditionPathIsReadWrite=/
 
