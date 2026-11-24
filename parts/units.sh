@@ -19,10 +19,13 @@
 # getty@tty1 but not ttyGS0.  DS3 §4 row 3 names tty1; this adds the gadget.
 # (Comments must stay outside the quoted list: the parser reads every non-empty line
 # as `unit:dirs`, so a comment inside it becomes a unit named after each word.)
+#
+# getty@tty2 is the fallback login when kmscon owns tty1 and fails to draw (Ctrl+Alt+F2).
 R01_UNITS_ENABLED='
 uconsole-grow-rootfs.service:sysinit.target.wants
 uconsole-firstboot.service:multi-user.target.wants
 serial-getty@ttyGS0.service:getty.target.wants
+getty@tty2.service:getty.target.wants
 '
 
 # Installed-and-off. Every 4G/GNSS/battery unit the lab disables (DS3 §4, the list in

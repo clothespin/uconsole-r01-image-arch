@@ -29,7 +29,7 @@ INPUT_KERNEL_PKG_SHA256=574b1717ae1dde147aaf5931b102101201b21e6533f1afc6e07e6d80
 # what `apply-overlay.sh` verifies before writing, and its own hash is what ties this build to one
 # version of that tree. The base Arch rootfs tarball E3 names does not exist yet (see README);
 # --rootfs accepts it when it does.
-INPUT_OVERLAY_MANIFEST_SHA256=1bbfffc06433c36e707c61d9f72f99c765f3f0576e0cc7bf8e44de3c11c15dbf
+INPUT_OVERLAY_MANIFEST_SHA256=a514f1747002aea5ef17aabff5d4f55ce691ee7f789f2d0dc090946299b03a52
 
 # D15 — the vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
 # pkg with an OpenSBI fork and U-Boot 2022.01. Not redistributed from this repo (§2.4, and .gitignore
