@@ -39,15 +39,25 @@ if [ -n "$TARGET" ]; then
 fi
 [ -n "$TARGET" ] || [ -n "$IMAGE" ] || { echo "need --target or --image" >&2; exit 2; }
 
-# p3 geometry from parts/layout.sh: it prints "slot start size type bootable" lines.
-geom() { sh parts/layout.sh 2>/dev/null | awk '$1 == 3 { print $2, $3; exit }'; }
-read -r P3_START P3_SIZE <<EOF
-$(geom)
-EOF
-[ -n "${P3_START:-}" ] || { echo "cannot read slot 3 geometry from parts/layout.sh" >&2; exit 1; }
-
 src=$IMAGE
 [ -n "$TARGET" ] && src=$TARGET
+
+# p3 geometry from the partition table of the medium being patched, which must agree with the
+# image contract in parts/layout.sh.  (This used to parse the output of `sh parts/layout.sh`,
+# which only assigns variables and prints nothing, so the script could never run.)
+. "$(dirname "$0")/../parts/layout.sh"
+read -r P3_START P3_SIZE <<EOF
+$(sudo sfdisk -d -- "$src" 2>/dev/null | awk '$1 ~ /[^0-9]3$/ && / : start=/ {
+	s = $0; sub(/.*start= */, "", s); sub(/,.*/, "", s)
+	z = $0; sub(/.*size= */, "", z); sub(/,.*/, "", z)
+	print s, z; exit }')
+EOF
+[ -n "${P3_START:-}" ] || { echo "cannot read partition 3 from the table on $src" >&2; exit 1; }
+if [ "$P3_START" != "$LAYOUT_P3_START" ] || [ "$P3_SIZE" != "$LAYOUT_P3_SECTORS" ]; then
+	echo "p3 on $src is start=$P3_START size=$P3_SIZE, not the layout's start=$LAYOUT_P3_START size=$LAYOUT_P3_SECTORS" >&2
+	exit 1
+fi
+
 loop=$(sudo losetup -f --show -o $((P3_START * 512)) --sizelimit $((P3_SIZE * 512)) "$src") || {
 	echo "cannot attach $src at sector $P3_START" >&2; exit 1; }
 mnt=$(mktemp -d)
@@ -62,37 +72,27 @@ fi
 
 work=$(mktemp -d)
 trap 'cleanup; rm -rf "$work"' EXIT
-dtc -I dtb -O dts -o "$work/boot.dts" "$mnt/uconsole-r01.dtb" 2>/dev/null
-python3 - "$work/boot.dts" "$CMDLINE" > "$work/patched.dts" <<'PY'
-import re, sys
-src, cmdline = sys.argv[1], sys.argv[2]
-text = open(src, encoding="utf-8").read()
-escaped = cmdline.replace("\\", "\\\\").replace('"', '\\"')
-start = re.search(r'^\s*chosen\s*\{', text, re.M)
-if not start:
-    sys.exit("the device tree has no /chosen node to carry /chosen/bootargs")
-end = text.find("};", start.end())
-if end < 0:
-    sys.exit("the /chosen node is not terminated")
-block = text[start.end():end]
-if re.search(r'^\s*bootargs\s*=', block, re.M):
-    block = re.sub(r'^(\s*)bootargs\s*=[^;]*;', lambda m: '%sbootargs = "%s";' % (m.group(1), escaped),
-                   block, count=1, flags=re.M)
-else:
-    block = '\n\t\tbootargs = "%s";' % escaped + block
-print(text[:start.end()] + block + text[end:], end="")
-PY
-dtc -I dts -O dtb -o "$work/uconsole-r01.dtb" "$work/patched.dts" 2>/dev/null
+# fdtput changes /chosen/bootargs and nothing else; a dtb -> dts -> dtb round trip through dtc
+# is not guaranteed to reproduce the rest of the blob.
+cp "$mnt/uconsole-r01.dtb" "$work/old.dtb"
+cp "$work/old.dtb" "$work/uconsole-r01.dtb"
+fdtput -t s "$work/uconsole-r01.dtb" /chosen bootargs "$CMDLINE"
+diff <(dtc -I dtb -O dts -s "$work/old.dtb" 2>/dev/null) <(dtc -I dtb -O dts -s "$work/uconsole-r01.dtb" 2>/dev/null) |
+	grep '^[<>]' | grep -qv 'bootargs = ' && { echo "fdtput changed more than /chosen/bootargs" >&2; exit 1; }
 
 sudo install -m 0644 "$work/uconsole-r01.dtb" "$mnt/uconsole-r01.dtb"
 sync
 sudo umount "$mnt"
-trap cleanup EXIT
+sudo losetup -d "$loop"
+[ -b "$src" ] && sudo blockdev --flushbufs "$src"
 
-# read the value back out of what is now on the medium
+# Read the dtb back from the medium, not from the page cache: re-attach with direct I/O.  A
+# card in this reader has silently misplaced a written range before (2026-11-24).
+loop=$(sudo losetup -f --show --direct-io=on -r -o $((P3_START * 512)) --sizelimit $((P3_SIZE * 512)) "$src")
 sudo mount -o ro "$loop" "$mnt"
-back=$(dtc -I dtb -O dts -o - "$mnt/uconsole-r01.dtb" 2>/dev/null |
-	sed -n 's/^[[:space:]]*bootargs = "\(.*\)";/\1/p' | head -1)
+sudo cmp "$work/uconsole-r01.dtb" "$mnt/uconsole-r01.dtb" || { echo "the dtb on $src is not the one written" >&2; exit 1; }
+back=$(fdtget -t s "$mnt/uconsole-r01.dtb" /chosen bootargs)
+printf 'was   : %s\n' "$(fdtget -t s "$work/old.dtb" /chosen bootargs)"
 printf 'wrote : %s\n' "$CMDLINE"
 printf 'read  : %s\n' "$back"
 [ "$back" = "$CMDLINE" ] || { echo "read-back does not match" >&2; exit 1; }
