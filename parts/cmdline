@@ -4,23 +4,39 @@
 # only as /chosen/bootargs in the device tree: it is compiled into uconsole-r01.dtb on p3 at build
 # time by scripts/make-image.sh, and nothing on the card carries it in text form.
 #
-# There is deliberately NO console=ttyGS0.  The legacy g_serial gadget is the ACM function,
-# and only f_serial (the vendor-specific one) registers a kernel console: console=ttyGS0
-# therefore registers nothing.  Worse, on 2026-11-24 an image carrying it produced a boot that
-# printed NOTHING - not to the panel either - which is what printk does when it blocks on a
-# console for which no reader is attached.  Early-boot visibility is obtained from the journal on
-# p4 and from getty@tty2 instead (see parts/units.sh).
+# This is byte-for-byte the line of the boot verified on 2026-11-24 (boot_id 8ad767f0…, image
+# sha256 3bcf6aea…, `systemctl is-system-running` = running, no failed units).
 #
-# Exactly the line DS3 §3 records as published, which differs from the lab dtbs on purpose:
-#   - no console=ttyS0. With ttyS0 listed after tty0 the serial port becomes /dev/console,
-#     systemd grabs it and getty@tty1 never starts: the panel shows the kernel log and then nothing,
-#     which looks exactly like a hang. console=tty0 and no other console.
-#   - no init=. /sbin/r01-init is lab bring-up scaffolding; the published image runs systemd as PID 1.
-#   - no earlyprintk=/systemd.setenv=SYSTEMD_LOG_LEVEL=debug, which the lab dtbs carry for
-#     bring-up verbosity and DS3 §3's published line does not name.
-# root= is a LABEL, not a device path: mmcblk0p4 is a name the kernel invents, and the whole
-# point of the label is that p4 is ours wherever the kernel puts it.  PARTUUID is not an
-# option here (the vendor name_to_dev_t() only takes GPT-style PARTUUIDs and this table is
-# DOS), so LABEL=R01_ROOT it is - and if it ever fails, the .bNN slots in /p3 roll back. panic=-1 freezes on panic so the panel keeps the oops text;
-# systemd.crash_action=freeze stops systemd from resetting the machine on a fatal PID 1 error.
-earlycon=sbi console=tty0 clk_ignore_unused loglevel=4 fbcon=rotate:1 cma=8M net.ifnames=0 root=LABEL=R01_ROOT rootwait rootfstype=ext4 rw panic=-1 systemd.crash_action=freeze
+# root=PARTUUID=52303141-04, not a device path and not a filesystem label:
+#   - /dev/mmcblk0p4 is a name the kernel invents.  The DT has no mmc aliases, so the index goes
+#     to whichever of 4020000.mmc (SD) and 4021000.mmc (SDIO Wi-Fi) probes first: root was
+#     mmcblk1p4 on 2026-11-20 and mmcblk0p4 on 2026-11-24, on the same board.  A fixed name boots
+#     or waits forever (rootwait) depending on that race.
+#   - LABEL= is not something the kernel can resolve; only an initramfs can, and this image has
+#     none.  block/early-lookup.c (7.3.5) takes PARTUUID=, PARTLABEL= (GPT only), /dev/<name> and
+#     major:minor; anything else is -EINVAL, which disables rootwait and panics with "VFS: Unable
+#     to mount root fs" - a boot loop with panic=-1.
+#   - PARTUUID works on this DOS table: the kernel accepts SSSSSSSS-PP for MSDOS partitions, and
+#     the disk id is pinned (LAYOUT_DISK_ID in parts/layout.sh), so 52303141-04 is p4 in every
+#     build.  Verified by the 2026-11-24 boot, which mounted root from this PARTUUID.
+#
+# console=ttyGS0 console=tty0: ttyGS0 does register a kernel console on this kernel
+# ("printk: legacy console [ttyGS0] enabled", and it is listed in /proc/consoles), which puts the
+# kernel log on the USB gadget console.  It was blamed for the silent boot of 2026-11-24 06:02 and
+# removed; the verified boot carries it, so it was not the cause.  The last console= becomes
+# /dev/console, so tty0 must stay last.
+#
+# No console=ttyS0: with ttyS0 listed after tty0 the serial port becomes /dev/console, systemd
+# grabs it and getty@tty1 never starts: the panel shows the kernel log and then nothing, which
+# looks exactly like a hang.
+#
+# No init=: /sbin/r01-init is lab bring-up scaffolding; the published image runs systemd as PID 1.
+# No earlyprintk=/systemd.setenv=SYSTEMD_LOG_LEVEL=debug, which the lab dtbs carry for bring-up
+# verbosity and DS3 §3's published line does not name.
+#
+# panic=-1 REBOOTS immediately on a panic (kernel/panic.c: any non-zero timeout ends in
+# emergency_restart(); only panic=0 halts).  A ramoops console is registered (/proc/consoles), so
+# the oops may survive a warm reset in pstore - not yet verified on this board.
+# systemd.crash_action=freeze stops systemd from resetting the machine on a
+# fatal PID 1 error.
+earlycon=sbi console=ttyGS0 console=tty0 clk_ignore_unused loglevel=4 fbcon=rotate:1 cma=8M net.ifnames=0 root=PARTUUID=52303141-04 rootwait rootfstype=ext4 rw panic=-1 systemd.crash_action=freeze

@@ -173,9 +173,11 @@ What *is* established, and is enough to write a card against:
   OpenSBI and the vendor u-boot from bytes 8192–32 MiB"
   (`uconsole-r01-arch/docs/design-image.md:85-86`); u-boot then distro-boots over mmc
   (`:88-92`).
-- The running system's root filesystem is on the **card's** fourth partition: "Arch rootfs on
-  `/dev/mmcblk0p4`" (`uconsole-r01-arch/docs/00-status.md:12`), and `parts/cmdline` in this repo pins
-  `root=/dev/mmcblk0p4` — the image is built to boot from that device.
+- The running system's root filesystem is on the **card's** fourth partition, and `parts/cmdline` in
+  this repo names it `root=PARTUUID=52303141-04` (the pinned MBR disk id, `parts/layout.sh`) — the
+  image is built to boot from that partition.  Not from a device name: the kernel calls the card
+  `mmcblk0` or `mmcblk1` depending on which MMC controller probes first (`mmcblk1p4` on 2026-11-20,
+  `mmcblk0p4` on 2026-11-24), so `root=/dev/mmcblk0p4` boots only when it wins that race.
 - eMMC has never been installed to in this project — it appears only as an untested line item
   (`uconsole-r01-arch/docs/archive/README-device.md:206`, `:147`).
 
