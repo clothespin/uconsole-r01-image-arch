@@ -189,7 +189,7 @@ for probe_at in 0 $(( $(cat "/sys/block/$tname/size" 2>/dev/null || echo 0) - 20
 	$SUDO dd if="$target" bs=512 skip="$probe_at" count=2048 of=/dev/null status=none 2>/dev/null \
 		|| refuse target-unreadable "$target cannot be read at sector $probe_at (I/O error): the card is failing, use another one"
 done
-note "pre-flight read ok (first and last MiB readable)"
+say "$prog: pre-flight read ok (first and last MiB readable)"
 
 if [ "$(realpath -e -- "$target")" = "$(realpath -e -- "$image")" ]; then
 	refuse target-is-image "$target is the image being written"
@@ -317,6 +317,21 @@ if [ "$target_head" = "$image_head" ]; then
 	say "  -> equal"
 else
 	say "  -> DIFFERS"
+	status=1
+fi
+
+# The whole image, read back from the device.  The first MiB is not enough: on 2026-11-24 a 40 KiB
+# range 2 GB into p4 landed 64 KiB away from where it was written, with no I/O error logged on
+# either side, and the first-MiB check above passed.  Only a full read-back found it.
+say "$prog: reading back all $((img_bytes / 1048576)) MiB of the target (dd iflag=direct)"
+image_sum=$(sha256sum < "$image" | cut -d' ' -f1)
+target_sum=$($SUDO dd if="$target" bs=4M iflag=direct,count_bytes count="$img_bytes" status=none | sha256sum | cut -d' ' -f1)
+say "  image  $image_sum"
+say "  target $target_sum"
+if [ "$target_sum" = "$image_sum" ]; then
+	say "  -> equal"
+else
+	say "  -> DIFFERS; first difference: $($SUDO cmp -n "$img_bytes" -- "$image" "$target" 2>&1 | head -1)"
 	status=1
 fi
 
