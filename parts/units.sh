@@ -36,6 +36,7 @@ getty@tty2.service:getty.target.wants
 R01_UNITS_NEVER_ENABLED='
 uconsole-4g.target
 uconsole-4g-power.service
+uconsole-4g-assist.service
 uconsole-4g-data.service
 uconsole-link-dns.timer
 uconsole-4g-gps.service

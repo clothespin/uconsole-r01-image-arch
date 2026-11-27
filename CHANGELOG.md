@@ -5,6 +5,16 @@ section names the kernel package (E2) and rootfs tarball (E3) it was built from,
 
 ## Unreleased
 
+### Overlay pin moved to the GNSS-assistance overlay (2026-11-27)
+
+- `parts/inputs.sh`: the overlay manifest pin is `902c26d0…e8e5`, the `files.sha256` of
+  `uconsole-r01-rootfs-arch` `8edb4e5` (94 entries). The previous pin, `06206dcb…`, matched no
+  current commit of that repo, so the default build stopped at its input check.
+- `parts/units.sh`: `uconsole-4g-assist.service` joins the installed-and-off list. It belongs to
+  `uconsole-4g.target` like the other 4G units and runs only when the user starts the stack.
+- **Not built**: no image has been made from this pin. The card that the overlay's changes were
+  measured on runs a testbed image from 2026-11-24 with the changed files installed on top.
+
 ### R4a — the builder, a built image, and its verifier
 
 Built on the build host from the pinned inputs: kernel package
