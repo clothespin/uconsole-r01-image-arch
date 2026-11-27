@@ -20,5 +20,5 @@ live. It grants nothing on its own authority.
 2. Never commit the vendor bootloader, a vendor DTB or a vendor kernel: D3/D4, §2.4, and `lint` fails
    on `backup.bin*`, `uc_board.dtb`, `vmlinuz-stock*` (§2.6). Committing it would also break the
    promise `assert-layout` makes about the published image.
-3. Firmware blobs are `rootfs-arch`'s business, and there are exactly two (§2.7). They reach an image
+3. Firmware blobs are `uconsole-r01-board`'s business, and there are exactly three (§2.7). They reach an image
    through E3, never through this repo.

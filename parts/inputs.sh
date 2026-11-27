@@ -25,12 +25,14 @@ INPUT_KERNEL_PKGREL=2
 INPUT_EXTRAS_SHA256=cbbf7ad380165c25694822d777c7207e0faa1cacdf01b13067c08ca41b642303
 INPUT_KERNEL_PKG_SHA256=574b1717ae1dde147aaf5931b102101201b21e6533f1afc6e07e6d806417d04f
 
-# E3 — the rootfs overlay repo (R3). What is pinned is its shipped-file manifest: files.sha256 is
-# what `apply-overlay.sh` verifies before writing, and its own hash is what ties this build to one
-# version of that tree. The base Arch rootfs tarball E3 names does not exist yet (see README);
-# --rootfs accepts it when it does.
-# Pinned: uconsole-r01-rootfs-arch 4c5a325 (2026-11-27), 94 entries.
-INPUT_OVERLAY_MANIFEST_SHA256=902c26d08f88597a823ae04ab3055b4cd3c467211fa78adf97c184a41432e8e5
+# E3 — the board files (uconsole-r01-board: udev rules, units, helpers, firmware). What is pinned
+# is its shipped-file manifest: files.sha256 is what `apply-overlay.sh` verifies before writing,
+# and its own hash is what ties this build to one version of that tree. The Arch root filesystem
+# tarball E3 also names does not exist yet (uconsole-r01-rootfs-arch has no provisioner, see
+# README); --rootfs accepts it when it does.
+# Pinned: uconsole-r01-board f3c0240 (2026-11-27), 94 entries. Same shipped bytes as the previous
+# pin (902c26d0…e8e5 of the repository's old name at 4c5a325): the manifest's header line changed.
+INPUT_OVERLAY_MANIFEST_SHA256=ed1ef3ca2c7abd819dc5973271163c2e7a1b28f6a9d865bdf280739c0994487c
 
 # D15 — the vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
 # pkg with an OpenSBI fork and U-Boot 2022.01. Not redistributed from this repo (§2.4, and .gitignore
@@ -50,7 +52,7 @@ input_default_kernel_pkg() {
 	printf '%s' "${UC_R01_KERNEL_PKG:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-kernel-arch/packaging/linux-uconsole-r01-${INPUT_KERNEL_PKGVER}-${INPUT_KERNEL_PKGREL:-1}-riscv64.pkg.tar.zst}"
 }
 input_default_overlay_repo() {
-	printf '%s' "${UC_R01_OVERLAY_REPO:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-rootfs-arch}"
+	printf '%s' "${UC_R01_OVERLAY_REPO:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-board}"
 }
 input_default_bootloader() {
 	printf '%s' "${UC_R01_BOOTLOADER:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-arch/pkg/backup.bin.xz}"

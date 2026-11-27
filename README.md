@@ -31,8 +31,9 @@ repo went to a loop device. `scripts/qemu-boot.sh` and `ci/*.sh` remain unbuilt.
 Two honest notes on that table:
 
 - **The E3 input is the overlay, not the rootfs tarball.** DS3 §8 names `rootfs-arch-<tag>.tar.zst`;
-  that tarball is not published yet (the rootfs repo is in its overlay phase), so `p4` is *kernel
-  package + overlay and nothing else*. The builder pins the overlay repo's `files.sha256` by hash
+  that tarball does not exist yet (`uconsole-r01-rootfs-arch` has the package lists and no
+  provisioner), so `p4` is *kernel package + overlay and nothing else*. The overlay is the board
+  files of `uconsole-r01-board`. The builder pins the overlay repo's `files.sha256` by hash
   and re-verifies all 94 entries inside the image, so the pin is as strong as a tarball pin — but a
   userland-less p4 cannot boot to a shell, and this README must not pretend otherwise.
 - **The boot region is embedded by default** (`--no-bootloader` writes the zero-filled region

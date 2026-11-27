@@ -5,6 +5,15 @@ section names the kernel package (E2) and rootfs tarball (E3) it was built from,
 
 ## Unreleased
 
+### The overlay comes from `uconsole-r01-board` (2026-11-27)
+
+- The repository that holds the board files was renamed from `uconsole-r01-rootfs-arch` to
+  `uconsole-r01-board`; `--overlay-repo` defaults to a checkout of that name. The name
+  `uconsole-r01-rootfs-arch` now belongs to a small repository with the Arch package lists.
+- `parts/inputs.sh`: the overlay manifest pin is `ed1ef3ca…487c`, the `files.sha256` of
+  `uconsole-r01-board` `f3c0240`. The shipped bytes are those of the previous pin; the manifest's
+  header line names the repository, and that line is what changed.
+
 ### Overlay pin moved to the GNSS-assistance overlay (2026-11-27)
 
 - `parts/inputs.sh`: the overlay manifest pin is `902c26d0…e8e5`, the `files.sha256` of

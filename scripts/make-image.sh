@@ -57,7 +57,7 @@ usage() {
 
 options:
   --kernel-pkg PATH     kernel package, E2 (default: $(input_default_kernel_pkg))
-  --overlay-repo PATH   uconsole-r01-rootfs-arch checkout, E3 (default: $(input_default_overlay_repo))
+  --overlay-repo PATH   uconsole-r01-board checkout, E3 (default: $(input_default_overlay_repo))
   --console-repo PATH   uconsole-r01-arch checkout the console payload comes from: /etc/kmscon/kmscon.conf
                         and diag/consolefont/ (default: $(input_default_console_repo))
   --bootloader PATH     vendor boot region, D15 (.bin or .xz; default: $(input_default_bootloader))
@@ -209,13 +209,13 @@ note "kernel package  $(printf '%s' "$got")  $kernel_pkg"
 
 manifest=$overlay_repo/files.sha256
 [ -d "$overlay_repo" ] || input_fatal "rootfs overlay (E3)" "$overlay_repo" \
-	"a uconsole-r01-rootfs-arch checkout at commit whose files.sha256 is $INPUT_OVERLAY_MANIFEST_SHA256" \
-	"uconsole-r01-rootfs-arch (--overlay-repo)"
+	"a uconsole-r01-board checkout at commit whose files.sha256 is $INPUT_OVERLAY_MANIFEST_SHA256" \
+	"uconsole-r01-board (--overlay-repo)"
 [ -f "$manifest" ] || input_fatal "rootfs overlay manifest (E3)" "$manifest" \
-	"sha256 $INPUT_OVERLAY_MANIFEST_SHA256" "uconsole-r01-rootfs-arch (--overlay-repo)"
+	"sha256 $INPUT_OVERLAY_MANIFEST_SHA256" "uconsole-r01-board (--overlay-repo)"
 got=$(sha256sum -- "$manifest" | cut -d' ' -f1)
 [ "$got" = "$INPUT_OVERLAY_MANIFEST_SHA256" ] || input_fatal "rootfs overlay manifest (E3)" "$manifest" \
-	"sha256 $INPUT_OVERLAY_MANIFEST_SHA256 (got $got)" "uconsole-r01-rootfs-arch (--overlay-repo)"
+	"sha256 $INPUT_OVERLAY_MANIFEST_SHA256 (got $got)" "uconsole-r01-board (--overlay-repo)"
 note "overlay manifest $(printf '%s' "$got")  $manifest"
 
 # The console payload: /etc/kmscon/kmscon.conf and the Powerline Terminus font + unimap, three files
