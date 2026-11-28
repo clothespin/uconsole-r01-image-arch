@@ -290,8 +290,11 @@ What that does **not** prove, and what nobody should read into it:
 
 - **Never flashed, never booted.** `boot.scr`'s own syntax, its payload checks, the vendor u-boot's
   distro-boot path, grow-rootfs on first boot and the panel are unproven here.
-- **No CI run.** `.github/workflows/ci.yml` is untouched by R4a: `e2e`, `assert-layout`,
-  `qemu-boot` and `write-verify` are still `if: ${{ false }}`.
+- **CI runs the checks, not the build.** Since 2026-11-28 the repository is on GitHub (private):
+  `lint` and `tests` (units, the p3 rule, the card writer on loop devices) run green on every push.
+  `e2e`, `assert-layout`, `qemu-boot` and `write-verify` are still `if: ${{ false }}`: building an
+  image needs the kernel package, the root filesystem and the board files from the other
+  repositories, which are private and not readable from here yet.
 - **No base rootfs**, therefore no userspace: two rows SKIP rather than guess, and the image cannot
   reach a login prompt yet.
 - `/usr/bin/uconsole-selftest` ships from the overlay but is not built by its repo yet, so the unit
