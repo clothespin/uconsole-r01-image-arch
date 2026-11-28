@@ -18,11 +18,6 @@
 INPUT_KERNEL_VERSION=7.3.5-r01.4
 INPUT_KERNEL_PKGVER=7.3.5.r01.4
 INPUT_KERNEL_PKGREL=2
-# rootfs-extras: file sets of the Arch packages the captured rootfs lacks (libgpiod, iw,
-# parted, gpsd, bluez-libs).  Built on the host by scripts/build-rootfs-extras.sh; provenance in
-# vendor/rootfs-extras.MANIFEST.  The QMI client and the CLAT (libqmi, tayga, clatd, perl deps)
-# left with the modem's move to RNDIS firmware: usb0 carries IPv4 by itself.
-INPUT_EXTRAS_SHA256=cbbf7ad380165c25694822d777c7207e0faa1cacdf01b13067c08ca41b642303
 # The package pinned is CI's reproducible build of uconsole-r01-kernel-arch 64c2618 (2026-11-28,
 # Arch's riscv64-linux-gnu-gcc 16.2.1): five builds on three machines gave it.  It differs from
 # 96e061f5..., the CI build that passed the lab's acceptance on the board that day, only in the

@@ -451,27 +451,10 @@ else
 		--exclude=.PKGINFO --exclude=.MTREE --exclude=.BUILDINFO --exclude=.INSTALL
 	note "kernel package unpacked (not registered with pacman): usr/lib/modules/$kernel_ver"
 fi
-# Packages the captured rootfs does not carry but the stack calls.
-# Installed BEFORE the overlay so the overlay always wins: the gpsd package ships its own
-# /etc/default/gpsd and the release's version of that file is the one that must land.  Measured on the r01.4
-# card 2026-11-23: `gpioset: command not found` made r01-4g-on fail with "PWRKEY press
-# failed" and `qmicli: command not found` put uconsole-4g-data into a restart loop.  The tarball
-# is the file set of those packages, pinned by sha256 and listed in its MANIFEST.  It no longer
-# carries a QMI client or a CLAT: the modem's RNDIS firmware (1e0e:9011) gives the host a plain
-# IPv4 lease on usb0, so what is left is the hardware helpers the stack still calls.
-extras="$(dirname "$0")/../vendor/rootfs-extras.tar.zst"
-if [ -n "$rootfs" ]; then
-	# The tarball has these as packages. Laying older loose copies over them would leave pacman's
-	# database describing files that are no longer the ones on disk.
-	note "rootfs extras not laid in: --rootfs carries the packages"
-elif [ -f "$extras" ]; then
-	got=$(sha256sum "$extras" | cut -d' ' -f1)
-	[ "$got" = "$INPUT_EXTRAS_SHA256" ] || die "rootfs extras sha256 $got != pinned $INPUT_EXTRAS_SHA256"
-	$SUDO tar --zstd -xf "$extras" --no-overwrite-dir -C "$WORK/mnt/p4"
-	note "rootfs extras installed: $(head -1 "$(dirname "$0")/../vendor/rootfs-extras.MANIFEST")"
-else
-	note "WARNING: vendor/rootfs-extras.tar.zst is missing; the image will lack gpioset/iw/gpsd"
-fi
+# The helpers the 4G and GNSS stack calls (gpioset, iw, gpsd, partprobe) come with the root
+# filesystem tarball, as Arch packages its provisioner installs.  Without --rootfs nothing provides
+# them: such an image has the kernel and the board files only, and verify-image.sh says what it lacks.
+[ -n "$rootfs" ] || note "no --rootfs: the image carries no userspace beyond the board files"
 $SUDO env TMPDIR="$WORK/tmp" "$overlay_repo/scripts/apply-overlay.sh" "$WORK/mnt/p4" | sed 's/^/   /'
 # DS3 §7: host keys are generated on first boot, never shipped.
 $SUDO rm -f "$WORK/mnt/p4"/etc/ssh/ssh_host_*

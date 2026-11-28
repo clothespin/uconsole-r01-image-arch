@@ -314,22 +314,16 @@ SKIP base-rootfs      no base rootfs in this image: sshd/iwd/networkd enablement
 
 What that does **not** prove, and what nobody should read into it:
 
-- **Never flashed, never booted.** `boot.scr`'s own syntax, its payload checks, the vendor u-boot's
-  distro-boot path, grow-rootfs on first boot and the panel are unproven here.
-- **CI builds and boots the card image.** Since 2026-11-28 the repository is on
-  GitHub (private): `lint` and `tests` (units, the p3 rule, the card writer on loop devices) run
-  green on every push, and `pipeline.yml`, started by hand, builds the whole chain from the
-  repositories' `main` - the kernel package, the Arch root filesystem, the image - then runs
-  `verify-image.sh` and boots the image in QEMU, reading the other repositories with read-only
-  deploy keys. Its first green run, 2026-11-28, took 44 minutes: verify 44 PASS, 0 FAIL; in QEMU a
-  login prompt at 44 s, a new password demanded, `running` with no failed unit. Since the boot
-  region is in this repository it builds the card image itself; it keeps the run's records, not
-  the 4 GiB file. A card built here from CI's kernel package, with the boot region, passed the
-  lab's acceptance on the board on 2026-11-28. The
+- **On the board.** Images built by this repository from a provisioned root filesystem booted on
+  the lab board from a fresh card on 2026-11-28 and passed the lab's acceptance, once with a
+  build-host kernel and once with CI's. Not tried yet: the opt-in grow step since it was
+  hardened, and logging in on the panel of such a card (both runs were driven over the USB cable).
+- **CI.** `lint` and `tests` (units, the p3 rule, the card writer on loop devices) run on every
+  push. The whole chain - the kernel package, the Arch root filesystem, the card image,
+  `verify-image.sh` and a boot in QEMU - runs every night in `uconsole-r01-rootfs-arch`, whose
+  nightly workflow reads this repository and publishes the image as a release there. The
   placeholder jobs in `ci.yml` (`e2e`, `assert-layout`, `qemu-boot`, `write-verify`) stay
   `if: ${{ false }}`.
-- **No base rootfs**, therefore no userspace: two rows SKIP rather than guess, and the image cannot
-  reach a login prompt yet.
 - `/usr/bin/uconsole-selftest` ships from the overlay but is not built by its repo yet, so the unit
   is installed-and-off and DS3 §5's hooks are untested.
 - **The known-good dtb fallback has nothing to fall back to:** `parts/boot.cmd` loads
@@ -372,9 +366,9 @@ kernel string on purpose: the release is named after the one number a user can c
 ## CI: what it proves today
 
 `ci.yml` runs `lint` (any tracked path matching §2.6, which includes raw card dumps and
-`extlinux.conf`) and `tests` on every push; `pipeline.yml`, started by hand, builds the kernel, the
-root filesystem and the card image, verifies the image and boots it in QEMU (see "What this run
-proves"). The placeholder jobs in `ci.yml` stay disabled.
+`extlinux.conf`) and `tests` on every push. The end-to-end build - kernel, root filesystem, card
+image, verification, a QEMU boot - and the publishing of each night's image are
+`uconsole-r01-rootfs-arch`'s nightly workflow. The placeholder jobs in `ci.yml` stay disabled.
 
 ## Licence
 

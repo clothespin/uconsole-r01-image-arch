@@ -599,8 +599,8 @@ for soname in libbluetooth.so.3 libgpiod.so.3; do
     $SUDO find "$p4/usr/lib" "$p4/lib" -maxdepth 2 -name "$soname*" 2>/dev/null | grep -q . \
         || misslib="$misslib $soname"
 done
-[ -z "$misslib" ] || row FAIL extras-sonames "not in the image:$misslib"
-[ -n "$misslib" ] || row PASS extras-sonames "vendored binaries' shared libraries present (bluez-libs, libgpiod)"
+[ -z "$misslib" ] || row FAIL helper-sonames "not in the image:$misslib"
+[ -n "$misslib" ] || row PASS helper-sonames "the helpers' shared libraries present (bluez-libs, libgpiod)"
 # The modem's data path is the RNDIS personality (1e0e:9011) and its driver is built in, so usb0
 # appears with no initramfs and no modprobe.  The trap: `AT+CUSBPIDSWITCH=9011,1,1` answers OK
 # and the device re-enumerates even when CONFIG_USB_NET_RNDIS_HOST is absent - the interface just
