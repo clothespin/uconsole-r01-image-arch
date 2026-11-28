@@ -1,9 +1,10 @@
 name: ci
 
-# docs/design-repos.md §5.2 (jobs), §5.7 (permissions). R0 created this file (§7): only `lint` has a
-# body. The other jobs are present but disabled with `if: ${{ false }}` — a job with no body must not
-# report green, because a green run means the job's stated assertion and nothing more (§5.1 rule 2,
-# §5.6).
+# docs/design-repos.md §5.2 (jobs), §5.7 (permissions). `lint` and `tests` have bodies.  The jobs
+# that build an image need the kernel package, the root filesystem and the board files, which are
+# in other repositories - private for now, so not readable from here without a deploy key - and stay
+# disabled with `if: ${{ false }}`: a job with no body must not report green, because a green run
+# means the job's stated assertion and nothing more (§5.1 rule 2, §5.6).
 
 on:
   pull_request:
@@ -37,6 +38,25 @@ jobs:
             exit 1
           fi
           echo "ok: no forbidden path, no vendor bootloader"
+
+  tests:
+    # The tests that need no input from another repository: which units are enabled and which must
+    # stay off (units-test.sh), the rule for stray files on p3 (p3-stray-test.sh), and the card
+    # writer's refusals and its write path on loop devices over sparse files (write-image-test.sh,
+    # which needs sudo for losetup - the runner has it).  tests/run-tests.sh is not here: it checks
+    # the build's refusal of a missing or substituted input, and needs the real inputs, which live
+    # in the other repositories (private, so not readable from here yet).
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: units, p3, the writer
+        run: |
+          set -eu
+          export UC_R01_SCRATCH="$RUNNER_TEMP/scratch"
+          tests/units-test.sh
+          tests/p3-stray-test.sh
+          tests/write-image-test.sh
 
   e2e:
     # TODO(R4): fetch the kernel .pkg.tar.zst and the rootfs tarball by sha256 (the dispatch inputs
