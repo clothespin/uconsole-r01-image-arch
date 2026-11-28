@@ -5,6 +5,15 @@ section names the kernel package (E2) and rootfs tarball (E3) it was built from,
 
 ## Unreleased
 
+### The kernel is CI's build (2026-11-28)
+
+E2 now pins `linux-uconsole-r01 7.3.5.r01.4-2` as `uconsole-r01-kernel-arch`'s CI built it (commit
+`b9a9727`, Arch's `riscv64-linux-gnu-gcc` 16.2.1), sha256
+`96e061f5a32a300a0bb5fe3db27d9e04b7b731da6579cc36d351b626d727c9e0`. It replaces `574b1717…`, the
+same version built on the build host with the vendor's GCC 8.1. An image with it (`85225774…`,
+otherwise the same 206 packages) booted on the lab board from a fresh card and passed the lab's
+acceptance, 38 rows, none failed; its first reboot, recorded on the USB console, was clean.
+
 ### The first image from a provisioned root filesystem (2026-11-28)
 
 Until now p4 held the kernel package and the overlay over nothing, or over a tree captured off a
