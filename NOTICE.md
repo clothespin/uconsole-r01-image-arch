@@ -19,20 +19,20 @@ copied byte for byte from this file.
 
 What it contains, as measured:
 
-| region | what it is | licence material found in it |
+| region | what it is | license material found in it |
 |---|---|---|
-| 8192 .. 8192+0xc000 | Allwinner **boot0** loader (`eGON.BT0` at 8192+4), proprietary | **none: no licence text anywhere in it** |
+| 8192 .. 8192+0xc000 | Allwinner **boot0** loader (`eGON.BT0` at 8192+4), proprietary | **none: no license text anywhere in it** |
 | 0x1004000 .. | Allwinner **boot-pkg** table, three slots: `opensbi`, `dtb`, `u-boot` | - |
 | slot `opensbi` | **OpenSBI v0.9-204-gc9024b5** (Allwinner fork) | no BSD-2-Clause notice |
-| slot `dtb` | DTB, model `Allwinner D1 NeZha` | no licence text |
+| slot `dtb` | DTB, model `Allwinner D1 NeZha` | no license text |
 | slot `u-boot` | **U-Boot 2022.01-17750-gd5c119c132** | GPL-2.0 text present; **no written offer of corresponding source** |
 | elsewhere | stale, unreferenced U-Boot `2021.10-rc3` and EFI tables, a leftover `mkswap` superblock at device 4 MiB, zero fill | n/a |
 
-**What we claim: nothing.** The boot0 region carries no licence at all; the OpenSBI fork ships
-without the notice its licence requires; the U-Boot build ships without the written source offer
+**What we claim: nothing.** The boot0 region carries no license at all; the OpenSBI fork ships
+without the notice its license requires; the U-Boot build ships without the written source offer
 GPL-2.0 requires. We do not possess the vendor's OpenSBI patches or U-Boot configuration, so a
 corresponding-source offer could not be honoured and none is made. This repository asserts no
-licence over these bytes and no compliance claim for the OpenSBI or U-Boot builds inside them. It
+license over these bytes and no compliance claim for the OpenSBI or U-Boot builds inside them. It
 records what the material is, where it came from, and what it does and does not contain.
 
 Nothing else in the build depends on these particular bytes: the same region extracted from a
@@ -44,15 +44,15 @@ MAC address, key, e-mail address, host name or path.
 
 | part of the image | comes from | terms |
 |---|---|---|
-| the kernel package | `uconsole-r01-kernel-arch`, with the patch series of `uconsole-r01-patches` | GPL-2.0, the kernel's; it embeds the board's Wi-Fi and Bluetooth firmware and the wireless regulatory database, whose licence texts it installs in `/usr/share/licenses/linux-uconsole-r01/` (that repository's `NOTICE.md`) |
+| the kernel package | `uconsole-r01-kernel-arch`, with the patch series of `uconsole-r01-patches` | GPL-2.0, the kernel's; it embeds the board's Wi-Fi and Bluetooth firmware and the wireless regulatory database, whose license texts it installs in `/usr/share/licenses/linux-uconsole-r01/` (that repository's `NOTICE.md`) |
 | the Arch Linux packages | Arch Linux RISC-V, installed by `uconsole-r01-rootfs-arch` | each package's own; their texts are in `/usr/share/licenses` on the image |
-| the board files | `uconsole-r01-board` | MIT, except three Broadcom/Cypress firmware files and a console font, whose licence texts are installed in `/usr/share/licenses/uconsole-r01-board/` (that repository's `NOTICE.md`) |
+| the board files | `uconsole-r01-board` | MIT, except three Broadcom/Cypress firmware files and a console font, whose license texts are installed in `/usr/share/licenses/uconsole-r01-board/` (that repository's `NOTICE.md`) |
 | the boot region | this repository, section 1 | none claimed |
 | `boot.scr`, the partition layout, the first-boot units | this repository | MIT |
 
 ## 3. Rules for whoever adds files
 
-1. Never add a licence text of our own invention.
+1. Never add a license text of our own invention.
 2. Never commit a vendor DTB, a vendor kernel or a raw card dump (`backup.bin*`): `lint` refuses
    them. The boot region above is committed on purpose, as a reviewed, documented extract.
 3. Firmware blobs belong to `uconsole-r01-board` and `uconsole-r01-kernel-arch`; they reach an
