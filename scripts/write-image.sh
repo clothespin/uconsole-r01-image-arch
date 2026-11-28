@@ -331,6 +331,15 @@ normalise_table() {
 }
 
 status=0
+# A read-back that returns fewer bytes than were asked for is a failed read, not differing data,
+# and is reported as one, with the reader's own error.  Seen on GitHub's runner, 2026-11-28: every
+# `dd iflag=direct` of a loop device returned nothing, so both sides hashed to the empty string's
+# digest while the partition table, read without O_DIRECT, was identical.
+head_got=$(stat -c %s "$WORK/target-head" 2>/dev/null || echo 0)
+if [ "$head_got" != "$head_bytes" ]; then
+	say "$prog: READ FAILED: the first-MiB read of $target returned $head_got of $head_bytes bytes"
+	status=1
+fi
 target_head=$(sha256sum "$WORK/target-head" | cut -d' ' -f1)
 image_head=$(sha256sum "$WORK/image-head" | cut -d' ' -f1)
 say "$prog: compared the first $head_bytes B of the target with the image (dd iflag=direct, so these bytes came from the device)"
@@ -348,10 +357,16 @@ fi
 # either side, and the first-MiB check above passed.  Only a full read-back found it.
 say "$prog: reading back all $((img_bytes / 1048576)) MiB of the target (dd iflag=direct)"
 image_sum=$(sha256sum < "$image" | cut -d' ' -f1)
-target_sum=$($SUDO dd if="$target" bs=4M iflag=direct,count_bytes count="$img_bytes" status=none | sha256sum | cut -d' ' -f1)
+target_sum=$($SUDO dd if="$target" bs=4M iflag=direct,count_bytes count="$img_bytes" status=none 2>"$WORK/readback.err" \
+	| tee >(wc -c > "$WORK/readback.bytes") | sha256sum | cut -d' ' -f1)
+wait
+read_got=$(cat "$WORK/readback.bytes" 2>/dev/null || echo 0)
 say "  image  $image_sum"
 say "  target $target_sum"
-if [ "$target_sum" = "$image_sum" ]; then
+if [ "$read_got" != "$img_bytes" ]; then
+	say "  -> READ FAILED: $read_got of $img_bytes bytes came back; dd said: $(head -c 300 "$WORK/readback.err" | tr '\n' ' ')"
+	status=1
+elif [ "$target_sum" = "$image_sum" ]; then
 	say "  -> equal"
 else
 	say "  -> DIFFERS; first difference: $($SUDO cmp -n "$img_bytes" -- "$image" "$target" 2>&1 | head -1)"
