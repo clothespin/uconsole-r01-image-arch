@@ -82,16 +82,9 @@ printf 'NAME="Ubuntu"\nID=ubuntu\nPRETTY_NAME="Ubuntu 22.04"\n' > "$WORK/vendor-
 touch "$WORK/vendor-root/usr/bin/pacman"
 expect_fatal testbed-base-vendor-image "a vendor/card image is not laid in here" --testbed-base "$WORK/vendor-root"
 
-# 6b. the console payload: kmscon's config and the Powerline font + unimap are pinned like every
-#     other input. A checkout without diag/consolefont/ must stop the build — the alternative is the
-#     vendor font and a config nothing reads, which is what the first testbed image shipped.
-mkdir -p "$WORK/console-repo/rootfs/etc/kmscon"
-cp "$(input_default_console_repo)/rootfs/etc/kmscon/kmscon.conf" "$WORK/console-repo/rootfs/etc/kmscon/kmscon.conf"
-expect_fatal console-payload-missing "not the pinned content: console payload" --console-repo "$WORK/console-repo"
-
 # 7. files that are not inputs must not appear in out/ after all of the above.
 n=$(find "$out" -type f | wc -l)
-if [ "$n" = 0 ]; then ok "nothing-written" "out/ holds 0 files after 7 failed builds"; else no "nothing-written" "out/ holds $n files"; fi
+if [ "$n" = 0 ]; then ok "nothing-written" "out/ holds 0 files after 6 failed builds"; else no "nothing-written" "out/ holds $n files"; fi
 
 # 8. the p3 stray rule itself (DS3 §2), tested on a fabricated directory in tests/p3-stray-test.sh.
 if "$repo/tests/p3-stray-test.sh" >"$WORK/p3-stray.log" 2>&1; then

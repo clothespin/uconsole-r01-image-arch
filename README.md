@@ -30,10 +30,10 @@ repo went to a loop device. `scripts/qemu-boot.sh` and `ci/*.sh` remain unbuilt.
 
 Two honest notes on that table:
 
-- **The E3 input is the overlay, not the rootfs tarball.** DS3 §8 names `rootfs-arch-<tag>.tar.zst`;
-  that tarball does not exist yet (`uconsole-r01-rootfs-arch` has the package lists and no
-  provisioner), so `p4` is *kernel package + overlay and nothing else*. The overlay is the board
-  files of `uconsole-r01-board`. The builder pins the overlay repo's `files.sha256` by hash
+- **E3 is two things: the overlay, always, and a root filesystem tarball when one is given.**
+  The overlay is the board files of `uconsole-r01-board`, pinned by the hash of its manifest.
+  `--rootfs` takes the tarball `uconsole-r01-rootfs-arch` builds (first one: 2026-11-28); that is
+  the release path. Without it `p4` is *kernel package + overlay and nothing else*. The builder pins the overlay repo's `files.sha256` by hash
   and re-verifies all 94 entries inside the image, so the pin is as strong as a tarball pin — but a
   userland-less p4 cannot boot to a shell, and this README must not pretend otherwise.
 - **The boot region is embedded by default** (`--no-bootloader` writes the zero-filled region
@@ -50,13 +50,15 @@ scripts/verify-image.sh                   # re-reads the newest out/*.img; exit 
 tests/run-tests.sh                        # the missing/substituted-input tests; needs no root
 tests/write-image-test.sh                 # the writer's refusals + a loop-device write; needs sudo -n
 scripts/make-image.sh --check-inputs      # print the input table and stop (what CI's e2e will do)
+scripts/make-image.sh --rootfs <rootfs-arch-….tar.zst>   # the release path: a provisioned root filesystem in p4
+tests/qemu-boot.py out/<img> --kernel-pkg <pkg> [--login root:<default password>]   # boot it in QEMU's virt machine
 scripts/make-image.sh --testbed-base DIR  # TESTBED-… .img from a local rootfs tree — never a release
 scripts/write-image.sh --target /dev/sdb --image out/<img> --dry-run   # print the plan, write nothing
 scripts/write-image.sh --target /dev/sdb --image out/<img> --yes       # write, then re-read it
 scripts/mk-card.sh --target /dev/sdb --image <known-good img> --yes    # the recovery direction
 ```
 
-Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--console-repo`, `--bootloader` /
+Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--bootloader` /
 `--no-bootloader`,
 `--dtb-variant board|bt`, `--scratch`). Heavy scratch goes to `$HOME/projects/.scratch/r4a`, never
 `/tmp`; a failed build keeps its work directory and prints where.
@@ -92,7 +94,30 @@ clatd any more: the modem's RNDIS firmware NATs IPv4 itself, so the image ships 
 no host keys, no `authorized_keys`, no `/root/.ssh`, no shell history, no `*.psk`, no populated
 `machine-id`, and root's `shadow` field must stay locked — all checked as rows.
 
+## The first image from a provisioned root filesystem (2026-11-28)
+
+```
+scripts/make-image.sh --rootfs ../uconsole-r01-rootfs-arch/out/rootfs-arch-20261128.tar.zst
+scripts/verify-image.sh
+tests/qemu-boot.py out/uconsole-r01-arch-7.3.5-r01.4.img --kernel-pkg <the pinned package> --login root:<default>
+```
+
+`uconsole-r01-arch-7.3.5-r01.4.img`, sha256 `ae467d97…ec17`: `verify-image.sh` 45 PASS, 0 FAIL.
+In QEMU's `virt` machine, with the image's own kernel: a login prompt 27 s after power-on, the
+first login as root made to set a new password, `systemctl is-system-running` = `running` with no
+failed unit, four SSH host keys and a machine-id made on that boot, `uconsole-4g.target` disabled.
+`CHANGELOG.md` has what changed to get there.
+
+**It has not run on a board.** QEMU has no panel, no Wi-Fi chip, no modem and no USB gadget; the
+sections below about what a run proves still apply to this image.
+
 ## Testbed mode (`--testbed-base`): proving the chain before E3 exists
+
+> Sections from here to "Writing a card" describe the testbed images of 2026-11-22/24, which
+> laid the kernel and the overlay over a tree captured off a lab card. They are kept as the
+> record of that work. Two things in them are no longer true of an image built today: kmscon is
+> not part of the image (the panel console is the kernel's), and the base is a provisioned
+> tarball, not a capture.
 
 E3's base rootfs tarball has no published source yet, so the release build's `p4` holds the kernel
 package and the overlay and nothing that can boot to a shell. `--testbed-base <dir>` is the way to

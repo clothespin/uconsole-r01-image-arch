@@ -5,6 +5,43 @@ section names the kernel package (E2) and rootfs tarball (E3) it was built from,
 
 ## Unreleased
 
+### The first image from a provisioned root filesystem (2026-11-28)
+
+Until now p4 held the kernel package and the overlay over nothing, or over a tree captured off a
+lab card (testbed mode). `uconsole-r01-rootfs-arch` can now build a root filesystem, and this is
+the first image made from one.
+
+- `--rootfs` takes that tarball. With it the vendored package files are not laid in (the tarball
+  has them as packages), and a kernel the tarball already has installed through pacman is compared
+  with the pinned package instead of being unpacked over it. The tarball is unpacked with numeric
+  owners and its extended attributes; without `--xattrs` the file capabilities of `newuidmap` and
+  `newgidmap` were dropped without a word, which the first image showed.
+- The builder has no console step any more. The panel console is the kernel's (publish plan D33);
+  the font, its Unicode map and `/etc/vconsole.conf` arrive with the overlay, and nothing is read
+  from the lab tree for the console. `--console-repo` and the kmscon rows are gone.
+- `verify-image.sh` judges the accounts by the rule decided on 2026-11-26: `root` and `cpi` with
+  default passwords marked expired, and no other password in the image. New rows: `no-autologin`,
+  `xattrs-kept`. `kmscon` is no longer a required command.
+- `tests/qemu-boot.py` boots an image in QEMU's `virt` machine with the pinned kernel, does the
+  first login on the serial console and reports what the system says about itself.
+- The build manifest names its inputs by repository and file. It used to print where the build
+  host keeps them, which is the builder's home directory, in a file meant to be published.
+- `parts/inputs.sh`: overlay pin `6cb7633d…e67a` (board `c4c0f52`, 96 entries).
+
+Measured on `uconsole-r01-arch-7.3.5-r01.4.img`, sha256 `ae467d97…ec17`, built from
+`rootfs-arch-20261128.tar.zst` (`234c1eab…5191`):
+
+- `verify-image.sh`: 45 PASS, 0 FAIL. The first attempt had 43 PASS and 1 FAIL - an empty
+  `/root/.ssh` that the Arch RISC-V base ships, since removed by the provisioner.
+- `tests/qemu-boot.py`: login prompt 27 s after power-on with `root=PARTUUID=52303141-04`; the
+  first login as root was made to set a new password before anything else; `systemctl
+  is-system-running` said `running` with no failed unit; four SSH host keys and a machine-id
+  existed that the image does not ship; the first-boot unit had run; `uconsole-4g.target` was
+  disabled; `cpi` was in `wheel` with sudo.
+
+Not measured: anything on the board. QEMU has no panel, no AP6256, no modem and no USB gadget;
+there the boot waits 90 s for `/dev/ttyGS0` before it calls itself complete.
+
 ### The overlay comes from `uconsole-r01-board` (2026-11-27)
 
 - The repository that holds the board files was renamed from `uconsole-r01-rootfs-arch` to

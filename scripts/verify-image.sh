@@ -201,15 +201,39 @@ if [ "$has_base" = 1 ]; then
 
 	if [ -f "$p4/etc/shadow" ]; then
 		shadow_mode=$($SUDO stat -c '%a' "$p4/etc/shadow")
-		# shellcheck disable=SC2016
-		rootfield=$($SUDO awk -F: '$1=="root"{print $2}' "$p4/etc/shadow")
-		case "$rootfield" in
-			'') row FAIL etc-shadow "present (mode $shadow_mode) but has no root line" ;;
-			'!'*|'*'*) row PASS etc-shadow "present (mode $shadow_mode), root field '$rootfield' — locked, as DS3 §7 wants" ;;
-			*) row FAIL etc-shadow "present (mode $shadow_mode), root field is a ${#rootfield}-char password hash (${rootfield:0:3}…) not '!'/'*' as DS3 §7 wants — a captured card rootfs carries the card's own root password, which is one reason a testbed image is never a release" ;;
-		esac
+		# Publish plan D24: root and cpi have the documented default passwords, and both are marked
+		# expired, so the first login has to set a new one. The row names states, never a hash: this
+		# output gets pasted into commit messages.
+		acct="" acct_bad=""
+		for u in root cpi; do
+			# the awk program is single-quoted on purpose: $1..$3 are awk's fields (SC2016)
+			# shellcheck disable=SC2016
+			f=$($SUDO awk -F: -v u="$u" '$1==u{print $2 ":" $3}' "$p4/etc/shadow")
+			hash=${f%%:*} lastchg=${f##*:}
+			case "$hash" in
+				'') acct_bad="$acct_bad $u:absent" ;;
+				'!'*|'*'*) acct_bad="$acct_bad $u:locked" ;;
+				*) if [ "$lastchg" = 0 ]; then acct="$acct $u:expired"; else acct_bad="$acct_bad $u:password-not-expired"; fi ;;
+			esac
+		done
+		if [ -z "$acct_bad" ]; then
+			row PASS etc-shadow "present (mode $shadow_mode);$acct — default passwords the first login must change (D24)"
+		else
+			row FAIL etc-shadow "present (mode $shadow_mode);$acct_bad${acct:+; as wanted:$acct} — D24 wants root and cpi with a default password marked expired; a captured card rootfs carries the card's own passwords"
+		fi
 	else
 		row FAIL etc-shadow "a p4 holding a rootfs has no /etc/shadow"
+	fi
+
+	# A root filesystem unpacked without its extended attributes looks complete and is not: the
+	# two programs that give unprivileged users their sub-uid ranges carry file capabilities
+	# instead of a setuid bit. Judged only where the tree has them at all.
+	if [ -f "$p4/usr/bin/newuidmap" ] && ! $SUDO test -u "$p4/usr/bin/newuidmap"; then
+		caps=$($SUDO getcap "$p4/usr/bin/newuidmap" "$p4/usr/bin/newgidmap" 2>/dev/null | sed "s|^$p4||" | tr '\n' ';')
+		case "$caps" in
+			*cap_setuid*cap_setgid*) row PASS xattrs-kept "file capabilities survived the unpacking: $caps" ;;
+			*) row FAIL xattrs-kept "newuidmap/newgidmap have neither a setuid bit nor a file capability (${caps:-none}): the root filesystem was unpacked without its extended attributes" ;;
+		esac
 	fi
 
 	if [ -f "$p4/etc/hostname" ]; then
@@ -396,23 +420,13 @@ done
 txt=$p4/usr/lib/firmware/brcm/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt
 [ -f "$txt" ] && row INFO firmware-board-file "$(stat -c %s "$txt") bytes, sha256 $(sha256sum < "$txt" | cut -d' ' -f1)"
 
-# --- 10. the console: kmscon, its config, the font payload --------------------------------------
-# The device's console is kmscon on tty1 with CommitMono Nerd Font Mono; /etc/kmscon/kmscon.conf is
-# pinned as the console payload (parts/inputs.sh) and the two Powerline Terminus files are the only
-# copy of themselves. Each row below is the difference between a console with block glyphs and one
-# that renders every non-ASCII character as an inverted "?" (uconsole-r01-arch docs/07-traps.md #79).
-if [ -x "$p4/usr/bin/kmscon" ]; then
-	row PASS kmscon-binary "/usr/bin/kmscon present in p4"
-else
-	row FAIL kmscon-binary "p4/usr/bin/kmscon missing: the image carries the config but not the binary that reads it"
-fi
-if [ -f "$p4/usr/lib/systemd/system/kmsconvt@.service" ]; then
-	row PASS kmscon-unit "/usr/lib/systemd/system/kmsconvt@.service present"
-else
-	row FAIL kmscon-unit "no kmsconvt@.service in p4/usr/lib/systemd/system: nothing can start kmscon on a VT"
-fi
+# --- 10. the console: the kernel's, with the font payload ----------------------------------------
+# The panel console is the kernel's (publish plan D33): a login on tty1, the Powerline Terminus
+# font and its Unicode map set through /etc/vconsole.conf. The two font files arrive with the
+# overlay; these rows are the image's own check that it carries the font with a Unicode table and
+# not the packaged one without, which is the difference between block glyphs and an inverted "?"
+# for every non-ASCII character.
 for want in \
-	"etc/kmscon/kmscon.conf - $INPUT_CONSOLE_KMS_CONF_SHA256" \
 	"usr/share/kbd/consolefonts/ter-powerline-v20b-table.psf.gz $INPUT_CONSOLE_FONT_SIZE $INPUT_CONSOLE_FONT_SHA256" \
 	"usr/share/kbd/unimaps/ter-powerline-v20b.uni $INPUT_CONSOLE_UNIMAP_SIZE $INPUT_CONSOLE_UNIMAP_SHA256"; do
 	# three fields per line; splitting the line is the point (SC2086)
@@ -421,10 +435,10 @@ for want in \
 	f=$p4/$1
 	if [ ! -f "$f" ]; then row FAIL "console-${1##*/}" "missing from p4/$1"; continue; fi
 	got=$(sha256sum "$f" | cut -d' ' -f1); size=$(stat -c %s "$f")
-	if [ "$got" = "$3" ] && { [ "$2" = - ] || [ "$size" = "$2" ]; }; then
+	if [ "$got" = "$3" ] && [ "$size" = "$2" ]; then
 		row PASS "console-${1##*/}" "$size bytes, sha256 $got"
 	else
-		row FAIL "console-${1##*/}" "expected ${2/-/any} bytes / $3, found $size / $got"
+		row FAIL "console-${1##*/}" "expected $2 bytes / $3, found $size / $got"
 	fi
 done
 vc=$p4/etc/vconsole.conf
@@ -435,7 +449,10 @@ else
 	row FAIL vconsole-font "p4/etc/vconsole.conf missing: the console falls back to the kernel's built-in font"
 	row FAIL vconsole-unimap "p4/etc/vconsole.conf missing: no unimap, so every non-ASCII glyph renders as an inverted ?"
 fi
-row INFO kmscon-font "$(find "$p4/usr/share/fonts" -name 'CommitMonoNerdFontMono-*' 2>/dev/null | wc -l) CommitMonoNerdFontMono files under /usr/share/fonts (the family kmscon.conf names)"
+# tty1 must ask for a login: an autologin drop-in is a lab convenience that has been on a card.
+auto=$($SUDO grep -rl -i -e '--autologin' "$p4/etc/systemd/system" 2>/dev/null | sed "s|^$p4||" | tr '\n' ' ')
+if [ -z "$auto" ]; then row PASS no-autologin "no unit in /etc/systemd/system logs anybody in automatically"
+else row FAIL no-autologin "autologin configured in: $auto"; fi
 
 # --- 11. baked kernel version -------------------------------------------------------------------
 if [ -f "$p4/usr/lib/uconsole-r01/kernel-version" ]; then
@@ -462,16 +479,16 @@ n=$($SUDO find "$p4" -name authorized_keys 2>/dev/null | wc -l)
 [ "$n" = 0 ] || leaks="$leaks $n authorized_keys"
 if $SUDO test -s "$p4/etc/machine-id"; then leaks="$leaks machine-id-populated"; fi
 if $SUDO test -f "$p4/etc/shadow"; then
-	# the awk program is single-quoted on purpose: $1/$2 are awk's fields (SC2016)
+	# D24: the only passwords an image may carry are the defaults of root and cpi, both expired.
+	# Name the account, never the hash: this output is pasted into commit messages, and a password
+	# hash in a commit body is the leak the row exists to prevent.
+	# the awk programs are single-quoted on purpose: $1..$3 are awk's fields (SC2016)
 	# shellcheck disable=SC2016
-	rootfield=$($SUDO awk -F: '$1=="root"{print $2}' "$p4/etc/shadow")
-	# Name the state, never the hash: this output is pasted into commit messages, and a password hash
-	# in a commit body is the leak the row exists to prevent.
-	case "$rootfield" in '!'*|'*'*) ;; *)
-		leaks="$leaks root-unlocked(${#rootfield}-char hash ${rootfield:0:3}…)" ;; esac
+	unexpired=$($SUDO awk -F: '$2 ~ /^\$/ && $3 != "0" {printf " %s", $1}' "$p4/etc/shadow")
+	[ -z "$unexpired" ] || leaks="$leaks unexpired-password:$unexpired"
 	# shellcheck disable=SC2016
-	cpifield=$($SUDO awk -F: '$1=="cpi"{print $2}' "$p4/etc/shadow")
-	[ -z "$cpifield" ] || leaks="$leaks cpi-user"
+	others=$($SUDO awk -F: '$2 ~ /^\$/ && $1 != "root" && $1 != "cpi" {printf " %s", $1}' "$p4/etc/shadow")
+	[ -z "$others" ] || leaks="$leaks password-on-another-account:$others"
 else
 	# 3b judged this row when a base rootfs is present; only a base-less image has nothing to read.
 	[ "$has_base" = 1 ] || row SKIP etc-shadow "no base rootfs in this image: there is no /etc/shadow to judge"
@@ -482,7 +499,7 @@ for f in "$p4"/etc/systemd/system/uconsole-*.service "$p4"/etc/systemd/system/ss
 	[ -f "$f" ] || continue
 	grep -q -e '/home/' -e '/root/projects' "$f" && leaks="$leaks home-path-in:${f#"$p4"}"
 done
-if [ -z "$leaks" ]; then row PASS secrets "no host keys, authorized_keys, /root/.ssh, shell history, *.psk, populated machine-id, unlocked root"
+if [ -z "$leaks" ]; then row PASS secrets "no host keys, authorized_keys, /root/.ssh, shell history, *.psk, populated machine-id, password that is not an expired default"
 else row FAIL secrets "leaks:$(printf '%s' "$leaks" | cut -c1-400)"; fi
 
 # --- 13. unit enablement (parts/units.sh, DS3 §4, D20) -----------------------------------------
@@ -566,12 +583,12 @@ EOF
 [ -z "$miss" ] || row FAIL exec-bits "not executable in the image:$miss"
 [ -n "$miss" ] || row PASS exec-bits "every uconsole-r01/r01-* script is executable in the image"
 miss=""
-for c in ${R01_REQUIRED_COMMANDS:-gpioset gpioget iw partprobe gpsd gpspipe kmscon python3}; do
+for c in ${R01_REQUIRED_COMMANDS:-gpioset gpioget iw partprobe gpsd gpspipe python3}; do
 	found=$(find "$p4/usr/bin" "$p4/usr/sbin" -maxdepth 1 -name "$c" 2>/dev/null | head -1)
 	[ -n "$found" ] || miss="$miss $c"
 done
 [ -z "$miss" ] || row FAIL required-commands "missing from the image:$miss"
-[ -n "$miss" ] || row PASS required-commands "every command the stack calls is present (gpioset iw partprobe gpsd gpspipe kmscon python3)"
+[ -n "$miss" ] || row PASS required-commands "every command the stack calls is present (gpioset gpioget iw partprobe gpsd gpspipe python3)"
 
 # Presence of the command is not enough: gpsd was in the r01.4 image but died at
 # "libbluetooth.so.3: cannot open shared object file", so the whole GNSS pipeline was dead
@@ -605,8 +622,8 @@ fi
 # (CONFIG_EXTRA_FIRMWARE).  Accept either location, but require one of them to be real.
 if [ -f "$p4/usr/lib/firmware/regulatory.db" ]; then
 	row PASS firmware-regulatory "regulatory.db in the rootfs ($(sha256sum "$p4/usr/lib/firmware/regulatory.db" | cut -c1-12))"
-elif [ -f "$p3/usr/lib/modules/"*/vmlinuz ] 2>/dev/null && \
-	grep -qa regulatory.db "$p3/usr/lib/modules/"*/vmlinuz 2>/dev/null; then
+elif compgen -G "$p3/usr/lib/modules/*/vmlinuz" >/dev/null && \
+	grep -qa regulatory.db "$p3"/usr/lib/modules/*/vmlinuz 2>/dev/null; then
 	row PASS firmware-regulatory "regulatory.db embedded in the kernel image"
 else
 	row FAIL firmware-regulatory "regulatory.db neither in the rootfs nor embedded in the kernel: cfg80211 falls back to the world domain every boot"

@@ -30,9 +30,9 @@ INPUT_KERNEL_PKG_SHA256=574b1717ae1dde147aaf5931b102101201b21e6533f1afc6e07e6d80
 # and its own hash is what ties this build to one version of that tree. The Arch root filesystem
 # tarball E3 also names does not exist yet (uconsole-r01-rootfs-arch has no provisioner, see
 # README); --rootfs accepts it when it does.
-# Pinned: uconsole-r01-board f3c0240 (2026-11-27), 94 entries. Same shipped bytes as the previous
-# pin (902c26d0…e8e5 of the repository's old name at 4c5a325): the manifest's header line changed.
-INPUT_OVERLAY_MANIFEST_SHA256=ed1ef3ca2c7abd819dc5973271163c2e7a1b28f6a9d865bdf280739c0994487c
+# Pinned: uconsole-r01-board c4c0f52 (2026-11-27), 96 entries: the console font, its Unicode map
+# and /etc/vconsole.conf arrive with the overlay now, and /etc/kmscon/kmscon.conf is gone (D33).
+INPUT_OVERLAY_MANIFEST_SHA256=6cb7633db1da1e4123832c55fc0c537829485523c989cee548acb057e352e67a
 
 # D15 — the vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
 # pkg with an OpenSBI fork and U-Boot 2022.01. Not redistributed from this repo (§2.4, and .gitignore
@@ -58,25 +58,19 @@ input_default_bootloader() {
 	printf '%s' "${UC_R01_BOOTLOADER:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-arch/pkg/backup.bin.xz}"
 }
 
-# The console the device actually runs: /etc/kmscon/kmscon.conf from the arch tree's rootfs overlay
-# (one copy, not a second hand-maintained one) and the Powerline-patched Terminus font + its unimap.
-# Neither font file is in an official repo, and the packaged `ter-powerline-v20b` carries no Unicode
-# table at all (PSF2 flags=0), so setfont would clear the console unimap and every non-ASCII glyph
-# would render as an inverted "?" (uconsole-r01-arch docs/07-traps.md #79). Pinned one hash per
-# file, because these three are copied into p4 and nothing in this repo can regenerate them.
-INPUT_CONSOLE_KMS_CONF_SHA256=752836ee94ed399f6475416c00f6464d4a04d728ce80cbc1a2513f97ece2baca
+# The console: the kernel's, with the Powerline Terminus font and its Unicode map set through
+# /etc/vconsole.conf (publish plan D33). All three files are board files: they arrive with the
+# overlay and its manifest covers them, so this repository reads nothing from the lab tree for the
+# console any more. The hashes stay here as the image's own statement of which font it must
+# carry; verify-image.sh reads them back out of the built file. The reason for that much care: the
+# packaged `ter-powerline-v20b` has no Unicode table (PSF2 flags=0), setfont then clears the
+# console's map, and every non-ASCII glyph renders as an inverted "?".
 INPUT_CONSOLE_FONT_SHA256=db1c69015d88db4e7850ac39251e7f340c72658442b7fecdf5c055f1d72f28a8
 INPUT_CONSOLE_FONT_SIZE=4634
 INPUT_CONSOLE_UNIMAP_SHA256=8c7a77f89fcee71848b76c37be9a8e67ea93f768c98553f1325630af69473e0e
 INPUT_CONSOLE_UNIMAP_SIZE=7751
-# /etc/vconsole.conf, written by make-image.sh (FONT_UNIMAP is what keeps the mapping independent
-# of the font file's own table). verify-image.sh compares the file against these two lines, not a
-# whole-file hash, so a spare KEYMAP line does not fail an otherwise correct console.
 INPUT_CONSOLE_VCONSOLE_FONT=ter-powerline-v20b-table.psf.gz
 INPUT_CONSOLE_VCONSOLE_UNIMAP=/usr/share/kbd/unimaps/ter-powerline-v20b.uni
-input_default_console_repo() {
-	printf '%s' "${UC_R01_CONSOLE_REPO:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-arch}"
-}
 
 inputs_table() {
 	cat <<EOF
@@ -86,8 +80,5 @@ kernel package   ${INPUT_KERNEL_PKG_SHA256}  $(input_default_kernel_pkg)
 rootfs overlay   ${INPUT_OVERLAY_MANIFEST_SHA256}  $(input_default_overlay_repo)/files.sha256
 boot region      ${INPUT_BOOTLOADER_SHA256}  $(input_default_bootloader)
                  (${INPUT_BOOTLOADER_LEN} bytes uncompressed; .xz accepted)
-console payload  ${INPUT_CONSOLE_KMS_CONF_SHA256}  $(input_default_console_repo)/rootfs/etc/kmscon/kmscon.conf
-                 ${INPUT_CONSOLE_FONT_SHA256}  $(input_default_console_repo)/diag/consolefont/ter-powerline-v20b-table.psf.gz
-                 ${INPUT_CONSOLE_UNIMAP_SHA256}  $(input_default_console_repo)/diag/consolefont/ter-powerline-v20b.uni
 EOF
 }

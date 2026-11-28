@@ -20,7 +20,7 @@
 # (Comments must stay outside the quoted list: the parser reads every non-empty line
 # as `unit:dirs`, so a comment inside it becomes a unit named after each word.)
 #
-# getty@tty2 is the fallback login when kmscon owns tty1 and fails to draw (Ctrl+Alt+F2).
+# getty@tty2 is a second text login beside tty1's (Ctrl+Alt+F2); the panel console is the kernel's (D33).
 R01_UNITS_ENABLED='
 uconsole-grow-rootfs.service:sysinit.target.wants
 uconsole-firstboot.service:multi-user.target.wants

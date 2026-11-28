@@ -58,13 +58,15 @@ usage() {
 options:
   --kernel-pkg PATH     kernel package, E2 (default: $(input_default_kernel_pkg))
   --overlay-repo PATH   uconsole-r01-board checkout, E3 (default: $(input_default_overlay_repo))
-  --console-repo PATH   uconsole-r01-arch checkout the console payload comes from: /etc/kmscon/kmscon.conf
-                        and diag/consolefont/ (default: $(input_default_console_repo))
   --bootloader PATH     vendor boot region, D15 (.bin or .xz; default: $(input_default_bootloader))
   --no-bootloader       leave bytes 8192..32 MiB zero-filled: DS3 §1's published, redistributable form
-  --rootfs PATH         base rootfs tarball (tar or tar.zst) to unpack into p4 before the overlay.
+  --rootfs PATH         root filesystem tarball (tar or tar.zst) from uconsole-r01-rootfs-arch,
+                        unpacked into p4 before the overlay. With it the vendored package files
+                        are not laid in (the tarball has the packages), and a kernel the tarball
+                        already has installed through pacman is checked against the pinned
+                        package instead of being unpacked over it.
                         Default: none — p4 then holds the kernel package and the overlay only, and
-                        the build says so, because the E3 tarball is not published yet (README).
+                        the build says so: such an image cannot boot to a shell.
   --testbed-base DIR    TESTBED MODE. A rootfs *tree* (not a tarball), laid into p4 before the
                         kernel package and the overlay. The artefact is TESTBED-uconsole-r01-arch-
                         <ver>.img and carries /TESTBED-IMAGE; a banner says what it is. Refuses a
@@ -81,7 +83,6 @@ EOF
 
 kernel_pkg=$(input_default_kernel_pkg)
 overlay_repo=$(input_default_overlay_repo)
-console_repo=$(input_default_console_repo)
 bootloader=$(input_default_bootloader)
 bootloader_mode=embed
 rootfs=""
@@ -97,7 +98,6 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--kernel-pkg) kernel_pkg=${2:?--kernel-pkg needs a path}; shift 2 ;;
 		--overlay-repo) overlay_repo=${2:?--overlay-repo needs a path}; shift 2 ;;
-		--console-repo) console_repo=${2:?--console-repo needs a path}; shift 2 ;;
 		--bootloader) bootloader=${2:?--bootloader needs a path}; shift 2 ;;
 		--no-bootloader) bootloader_mode=zero; bootloader=""; shift ;;
 		--rootfs) rootfs=${2:?--rootfs needs a path}; shift 2 ;;
@@ -218,25 +218,6 @@ got=$(sha256sum -- "$manifest" | cut -d' ' -f1)
 	"sha256 $INPUT_OVERLAY_MANIFEST_SHA256 (got $got)" "uconsole-r01-board (--overlay-repo)"
 note "overlay manifest $(printf '%s' "$got")  $manifest"
 
-# The console payload: /etc/kmscon/kmscon.conf and the Powerline Terminus font + unimap, three files
-# from the arch tree, each by hash. The kmscon binary is not one of them — it is a package the base
-# rootfs carries (uconsole-r01-arch scripts/provision.sh), so this build cannot add it.
-for spec in \
-	"rootfs/etc/kmscon/kmscon.conf $INPUT_CONSOLE_KMS_CONF_SHA256" \
-	"diag/consolefont/ter-powerline-v20b-table.psf.gz $INPUT_CONSOLE_FONT_SHA256" \
-	"diag/consolefont/ter-powerline-v20b.uni $INPUT_CONSOLE_UNIMAP_SHA256"; do
-	# two fields per line; splitting the line is the point (SC2086)
-	# shellcheck disable=SC2086
-	set -- $spec
-	path=$console_repo/$1
-	[ -f "$path" ] || input_fatal "console payload" "$path" "sha256 $2" \
-		"uconsole-r01-arch's rootfs/etc/kmscon/ and diag/consolefont/ (--console-repo)"
-	got=$(sha256sum -- "$path" | cut -d' ' -f1)
-	[ "$got" = "$2" ] || input_fatal "console payload" "$path" "sha256 $2 (got $got)" \
-		"uconsole-r01-arch (--console-repo)"
-	note "console         $got  ${1##*/}"
-done
-
 if [ "$bootloader_mode" = embed ]; then
 	[ -f "$bootloader" ] || input_fatal "vendor boot region (D15)" "$bootloader" \
 		"sha256 $INPUT_BOOTLOADER_SHA256 over $INPUT_BOOTLOADER_LEN uncompressed bytes" \
@@ -274,7 +255,7 @@ fi
 
 if [ -n "$rootfs" ]; then
 	[ -f "$rootfs" ] || die "base rootfs tarball not found: $rootfs"
-	note "base rootfs     $rootfs ($(stat -c %s "$rootfs") bytes; unpacked into p4 before the overlay)"
+	note "root filesystem $(sha256sum -- "$rootfs" | cut -d' ' -f1)  $rootfs ($(stat -c %s "$rootfs") bytes)"
 elif [ -n "$testbed_base" ]; then
 	note "base rootfs     TESTBED: tree $testbed_base laid into p4 before the kernel package and overlay"
 else
@@ -444,14 +425,31 @@ if [ -n "$testbed_base" ]; then
 fi
 if [ -n "$rootfs" ]; then
 	case "$rootfs" in
-		*.zst) $SUDO tar --zstd -xf "$rootfs" -C "$WORK/mnt/p4" ;;
-		*) $SUDO tar -xf "$rootfs" -C "$WORK/mnt/p4" ;;
+		# Owners by number (a name that also exists on this host must not win), and extended
+		# attributes kept: without --xattrs the file capabilities and ACLs in the tarball are
+		# dropped without a word (newuidmap and newgidmap lose theirs, the journal directory its
+		# ACL). The keyword tar is told not to warn about is one Python's tarfile writes beside a
+		# binary attribute value.
+		*.zst) $SUDO tar --zstd -xpf "$rootfs" -C "$WORK/mnt/p4" --numeric-owner --xattrs --xattrs-include='*' --warning=no-unknown-keyword ;;
+		*) $SUDO tar -xpf "$rootfs" -C "$WORK/mnt/p4" --numeric-owner --xattrs --xattrs-include='*' --warning=no-unknown-keyword ;;
 	esac
 	note "base rootfs unpacked"
 fi
-$SUDO tar --zstd -xf "$kernel_pkg" -C "$WORK/mnt/p4" \
-	--exclude=.PKGINFO --exclude=.MTREE --exclude=.BUILDINFO --exclude=.INSTALL
-note "kernel package installed: usr/lib/modules/$kernel_ver"
+# A provisioned root filesystem has the kernel installed through pacman, which is what lets it be
+# updated later. Then nothing is unpacked over it: the file that matters is compared with the
+# pinned package, and a different kernel under the same name stops the build. Without one (no
+# --rootfs, or a tree that never saw the package) the package's files are laid in as before.
+kernel_db=$($SUDO find "$WORK/mnt/p4/var/lib/pacman/local" -maxdepth 1 -type d -name 'linux-uconsole-r01-*' 2>/dev/null | head -1)
+if [ -n "$kernel_db" ]; then
+	want=$(tar --zstd -xOf "$kernel_pkg" "usr/lib/modules/$kernel_ver/vmlinuz" | sha256sum | cut -d' ' -f1)
+	got=$($SUDO sha256sum "$WORK/mnt/p4/usr/lib/modules/$kernel_ver/vmlinuz" 2>/dev/null | cut -d' ' -f1)
+	[ "$got" = "$want" ] || die "the root filesystem has $(basename "$kernel_db") registered, but its vmlinuz for $kernel_ver (sha256 ${got:-missing}) is not the pinned package's ($want)"
+	note "kernel package already installed through pacman: $(basename "$kernel_db"), vmlinuz identical to the pinned package"
+else
+	$SUDO tar --zstd -xf "$kernel_pkg" -C "$WORK/mnt/p4" \
+		--exclude=.PKGINFO --exclude=.MTREE --exclude=.BUILDINFO --exclude=.INSTALL
+	note "kernel package unpacked (not registered with pacman): usr/lib/modules/$kernel_ver"
+fi
 # Packages the captured rootfs does not carry but the stack calls.
 # Installed BEFORE the overlay so the overlay always wins: the gpsd package ships its own
 # /etc/default/gpsd and the release's version of that file is the one that must land.  Measured on the r01.4
@@ -461,7 +459,11 @@ note "kernel package installed: usr/lib/modules/$kernel_ver"
 # carries a QMI client or a CLAT: the modem's RNDIS firmware (1e0e:9011) gives the host a plain
 # IPv4 lease on usb0, so what is left is the hardware helpers the stack still calls.
 extras="$(dirname "$0")/../vendor/rootfs-extras.tar.zst"
-if [ -f "$extras" ]; then
+if [ -n "$rootfs" ]; then
+	# The tarball has these as packages. Laying older loose copies over them would leave pacman's
+	# database describing files that are no longer the ones on disk.
+	note "rootfs extras not laid in: --rootfs carries the packages"
+elif [ -f "$extras" ]; then
 	got=$(sha256sum "$extras" | cut -d' ' -f1)
 	[ "$got" = "$INPUT_EXTRAS_SHA256" ] || die "rootfs extras sha256 $got != pinned $INPUT_EXTRAS_SHA256"
 	$SUDO tar --zstd -xf "$extras" --no-overwrite-dir -C "$WORK/mnt/p4"
@@ -470,20 +472,6 @@ else
 	note "WARNING: vendor/rootfs-extras.tar.zst is missing; the image will lack gpioset/iw/gpsd"
 fi
 $SUDO env TMPDIR="$WORK/tmp" "$overlay_repo/scripts/apply-overlay.sh" "$WORK/mnt/p4" | sed 's/^/   /'
-# The console the device runs: kmscon's config plus the Powerline Terminus font and its unimap,
-# installed after the overlay so the pinned bytes from --console-repo are what lands. FONT_UNIMAP is
-# written explicitly: the packaged ter-powerline-v20b has no Unicode table (PSF2 flags=0).
-$SUDO install -Dm644 "$console_repo/rootfs/etc/kmscon/kmscon.conf" \
-	"$WORK/mnt/p4/etc/kmscon/kmscon.conf"
-$SUDO install -Dm644 "$console_repo/diag/consolefont/ter-powerline-v20b-table.psf.gz" \
-	"$WORK/mnt/p4/usr/share/kbd/consolefonts/ter-powerline-v20b-table.psf.gz"
-$SUDO install -Dm644 "$console_repo/diag/consolefont/ter-powerline-v20b.uni" \
-	"$WORK/mnt/p4/usr/share/kbd/unimaps/ter-powerline-v20b.uni"
-printf 'KEYMAP=us\nFONT=%s\nFONT_UNIMAP=%s\n' \
-	"$INPUT_CONSOLE_VCONSOLE_FONT" "$INPUT_CONSOLE_VCONSOLE_UNIMAP" \
-	| $SUDO tee "$WORK/mnt/p4/etc/vconsole.conf" >/dev/null
-$SUDO chmod 644 "$WORK/mnt/p4/etc/vconsole.conf"
-note "console installed: /etc/kmscon/kmscon.conf, /etc/vconsole.conf, consolefonts/ + unimaps/"
 # DS3 §7: host keys are generated on first boot, never shipped.
 $SUDO rm -f "$WORK/mnt/p4"/etc/ssh/ssh_host_*
 # The root directory of the captured tree is owned by "cpi" (the vendor image's user), which makes
@@ -644,23 +632,36 @@ img_size=$(stat -c %s "$img")
 	echo "$img_sha  $(basename "$img")"
 ) > "$out/SHA256SUMS"
 manifest_file=$out/$(basename "$img" .img).build-manifest.txt
+# The manifest is published beside the image. It names each input by repository and file, not
+# by where the build host keeps it: an absolute path there is the builder's home directory.
+mf_path() {
+	local p=$1 root=${UC_R01_PROJECTS:-$HOME/projects}
+	case "$p" in
+		"$root"/*) printf '%s' "${p#"$root"/}" ;;
+		*) printf '%s' "$(basename -- "$p")" ;;
+	esac
+}
 {
 	echo "# build manifest — every input of $(basename "$img"), by sha256 (design-repos.md §3.2, DS3 §8)"
 	echo "image            $(basename "$img")"
 	echo "image sha256     $img_sha"
 	echo "image bytes      $img_size ($size_mb MiB sparse)"
-	echo "kernel package   $INPUT_KERNEL_PKG_SHA256  $kernel_pkg"
+	echo "kernel package   $INPUT_KERNEL_PKG_SHA256  $(mf_path "$kernel_pkg")"
 	echo "kernel version   $kernel_ver"
-	echo "overlay manifest $INPUT_OVERLAY_MANIFEST_SHA256  $overlay_repo/files.sha256"
+	echo "overlay manifest $INPUT_OVERLAY_MANIFEST_SHA256  $(mf_path "$overlay_repo/files.sha256")"
 	if [ -n "$testbed_base" ]; then
 		echo "mode             TESTBED — not a release, must never be published (marker /TESTBED-IMAGE)"
-		echo "base rootfs      tree $testbed_base (laid into p4 before the kernel package and overlay)"
+		echo "base rootfs      tree $(mf_path "$testbed_base") (laid into p4 before the kernel package and overlay)"
 		echo "testbed marker   /TESTBED-IMAGE, dated ${built_utc:-unknown}"
 	else
-		echo "base rootfs      ${rootfs:-none — p4 holds the kernel package and the overlay only}"
+		if [ -n "$rootfs" ]; then
+			echo "root filesystem  $(sha256sum -- "$rootfs" | cut -d' ' -f1)  $(mf_path "$rootfs")"
+		else
+			echo "root filesystem  none — p4 holds the kernel package and the overlay only"
+		fi
 	fi
 	if [ "$bootloader_mode" = embed ]; then
-		echo "boot region      $INPUT_BOOTLOADER_SHA256  $bootloader (embedded at byte $LAYOUT_BOOTLOADER_OFFSET)"
+		echo "boot region      $INPUT_BOOTLOADER_SHA256  $(mf_path "$bootloader") (embedded at byte $LAYOUT_BOOTLOADER_OFFSET)"
 	else
 		echo "boot region      zero-filled (no bootloader embedded; DS3 §1 published form)"
 	fi
