@@ -78,6 +78,8 @@ jobs:
           repository: ${{ github.repository_owner }}/uconsole-r01-kernel-arch
           ssh-key: ${{ secrets.DEPLOY_KEY_KERNEL_ARCH }}
           path: kernel-arch
+          # its ci/build.sh dates the build by the last commit that changed the build's inputs
+          fetch-depth: 0
 
       - name: What the package is built from
         id: src
@@ -107,12 +109,19 @@ jobs:
           path: kernel-arch/.cache/kernel-src
           key: kernel-src-linux-7.3.5-8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990
 
+      - name: pacman's packages for the kernel build, cached by the pinned environment
+        if: steps.kcache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: kernel-arch/.cache/pacman-pkg
+          key: arch-pkgs-${{ hashFiles('kernel-arch/ci/build-env') }}
+
       - name: 1. Kernel package
         if: steps.kcache.outputs.cache-hit != 'true'
         run: |
           set -eu
           kernel-arch/ci/use-series.sh "$PWD/series"
-          docker run --rm -v "$PWD/kernel-arch:/src" -w /src archlinux:base-devel bash ci/build-in-container.sh
+          kernel-arch/ci/build.sh
 
       - name: The package this run uses
         id: kpkg
