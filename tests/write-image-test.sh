@@ -29,7 +29,12 @@ pass=0 fail=0 skipped=0
 ok() { printf 'PASS %-28s %s\n' "$1" "${2:-}"; pass=$((pass + 1)); }
 no() { printf 'FAIL %-28s %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
 skip() { printf 'SKIP %-28s %s\n' "$1" "${2:-}"; skipped=$((skipped + 1)); }
-excerpt() { sed 's/^/       /' "$1" | tail -6; }
+# On a failure: the writer's comparisons (each "image / target / ->" block) and the last lines, so a
+# run on another host says which comparison failed and with what values.
+excerpt() {
+	grep -E -- '-> |^  (image|target) |compared|reading back|DIFFERS|REFUSED|FAIL' "$1" | sed 's/^/       /' | tail -20
+	tail -3 "$1" | sed 's/^/       | /'
+}
 
 # The identity write-image.sh gives a loop device over a regular file: the file, as "file:<path>".
 # Every real write below names it with --expect-serial, as a real card would be named by its serial.
