@@ -44,6 +44,15 @@ LAYOUT_P4_TAIL_SECTORS=2048    # 1 MiB tail, so p4 ends on an alignment boundary
 
 IMAGE_SIZE_MB=${IMAGE_SIZE_MB:-4096}
 
+# Filesystem UUIDs and directory hash seeds, pinned like the disk id: mke2fs draws both at random,
+# so without them no two builds of the same tree are the same bytes.  Nothing mounts by UUID
+# (/etc/fstab names p3 by label, the kernel finds p4 by PARTUUID), and every card written from one
+# image always shared them anyway.
+LAYOUT_P3_UUID=52303141-0003-4000-8000-000000000003
+LAYOUT_P3_HASH_SEED=52303141-0003-4000-8000-0000000000a3
+LAYOUT_P4_UUID=52303141-0004-4000-8000-000000000004
+LAYOUT_P4_HASH_SEED=52303141-0004-4000-8000-0000000000a4
+
 # mkfs.ext4 from e2fsprogs 1.47 enables orphan_file and metadata_csum_seed by default. Both are
 # read-only-incompatible: the vendor u-boot's ext4fs driver is a 2021 loader, not an ext4
 # implementation, and refuses such a filesystem — observed on this board as "backlight on, LCD

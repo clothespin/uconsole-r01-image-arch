@@ -71,6 +71,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: image
+          # make-image dates the image by the last commit that changed its build inputs
+          fetch-depth: 0
 
       - name: uconsole-r01-kernel-arch
         uses: actions/checkout@v4
@@ -173,12 +175,19 @@ jobs:
             --out "$PWD/rootfs-out" --scratch "$RUNNER_TEMP/scratch-rootfs"
           df -h / | tail -1
 
-      - name: 3. Image
+      - name: pacman's packages for the image build, cached by the pinned environment
+        uses: actions/cache@v4
+        with:
+          path: image/.cache/pacman-pkg
+          key: arch-pkgs-image-${{ hashFiles('image/parts/build-env') }}
+
+      - name: 3. Image, in the pinned container
         env:
           UC_R01_KERNEL_PKG_SHA256: ${{ steps.kpkg.outputs.sha }}
+          UC_R01_PROJECTS: ${{ github.workspace }}
         run: |
           set -eu
-          image/scripts/make-image.sh --rootfs "$(ls "$PWD"/rootfs-out/rootfs-arch-*.tar.zst)" \
+          image/scripts/make-image-in-container.sh --rootfs "$(ls "$PWD"/rootfs-out/rootfs-arch-*.tar.zst)" \
             --kernel-pkg "${{ steps.kpkg.outputs.path }}" --overlay-repo "$PWD/board" --no-bootloader \
             --out "$PWD/image-out" --scratch "$RUNNER_TEMP/scratch-image"
 

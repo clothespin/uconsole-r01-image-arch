@@ -1,0 +1,12 @@
+# The environment the image is built in, pinned like the kernel package's (uconsole-r01-kernel-arch
+# ci/build-env).  The tools that write the image's bytes - mke2fs, mkfs.fat, mkimage, dtc, tar,
+# sfdisk - and the defaults they read (/etc/mke2fs.conf) differ between distributions and between
+# releases of one; built through scripts/make-image-in-container.sh they are this image's, moved
+# to this day of the Arch Linux Archive, on every machine.
+#
+# ARCH_IMAGE         the archlinux:base-devel image, by digest: the tag moves every week.
+# ARCH_ARCHIVE_DATE  the day of archive.archlinux.org every package in the container is moved to.
+#
+# Changing either is a deliberate tool update, and may change the image's bytes.
+ARCH_IMAGE=archlinux@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
+ARCH_ARCHIVE_DATE=2026/11/27

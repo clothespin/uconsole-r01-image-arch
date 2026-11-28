@@ -172,19 +172,18 @@ p4_sectors=$(( image_bytes / 512 - LAYOUT_P4_START - LAYOUT_P4_TAIL_SECTORS ))
 mkdir -p "$scratch"
 WORK=$(mktemp -d "$scratch/build-$(date +%Y%m%d-%H%M%S)-XXXX")
 mkdir -p "$WORK"/{mnt/p2,mnt/p3,mnt/p4,tmp}
-L=""
 build_ok=0
 cleanup() {
-	for m in p4 p3 p2; do $SUDO umount "$WORK/mnt/$m" 2>/dev/null || true; done
-	[ -n "$L" ] && $SUDO losetup -d "$L" 2>/dev/null || true
-	if [ "$build_ok" = 1 ]; then rm -rf "$WORK"; else
+	# The staged trees hold root's files, so they go as root.
+	if [ "$build_ok" = 1 ]; then ${SUDO:-} rm -rf --one-file-system -- "${WORK:?}"; else
 		echo "make-image: scratch kept for inspection: $WORK" >&2
 	fi
 }
 trap cleanup EXIT
 
 if [ "$(id -u)" = 0 ]; then SUDO=""; else SUDO=${SUDO:-sudo -n}; fi
-$SUDO true 2>/dev/null || die "this build needs root for losetup/mount/mkfs and 'sudo -n' is not available"
+$SUDO true 2>/dev/null || die "this build needs root to own the staged trees' files (tar, chown, mke2fs) and 'sudo -n' is not available"
+
 
 # A tree that does not fit p4 would fail at the end of a long build (or, worse, produce a truncated
 # rootfs); du as root, because parts of a captured tree are mode 0600 to root only.
@@ -267,6 +266,21 @@ if [ "$check_inputs_only" = 1 ]; then
 	inputs_table
 	exit 0
 fi
+
+# Every timestamp the build puts into the image comes from SOURCE_DATE_EPOCH: mkimage stamps
+# boot.scr with it, mke2fs gives every inode it as change and creation time, and step 10 clamps
+# what this build itself wrote to it.  Unset, it is the time of the last commit that changed this
+# repository's build inputs, so the same commits and inputs give the same image, byte for byte.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+	SOURCE_DATE_EPOCH=$(git -C "$repo" log -1 --format=%ct -- scripts parts firmware vendor 2>/dev/null || true)
+	[ -n "$SOURCE_DATE_EPOCH" ] || die "SOURCE_DATE_EPOCH is unset and $repo has no history to take it from (a shallow clone?): set it"
+	sde_from="the last commit that changed scripts/ parts/ firmware/ vendor/"
+else
+	sde_from="the environment"
+fi
+case $SOURCE_DATE_EPOCH in ''|*[!0-9]*) die "SOURCE_DATE_EPOCH must be whole seconds, not '$SOURCE_DATE_EPOCH'" ;; esac
+export SOURCE_DATE_EPOCH
+note "source date     $SOURCE_DATE_EPOCH ($(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ), from $sde_from)"
 
 # --- 2. boot.scr: parts/boot.cmd rendered and compiled ----------------------------------------
 say "2. boot.scr"
@@ -374,27 +388,14 @@ else
 	say "5. boot region left zero-filled (DS3 §1 published form)"
 fi
 
-# --- 6. filesystems --------------------------------------------------------------------------
-say "6. filesystems (p2 vfat, p3 ext4, p4 ext4; DS3 §1)"
-L=$($SUDO losetup -P -f --show "$img")
-note "loop device $L"
-for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "${L}p4" ] && break; sleep 0.2; done
-[ -e "${L}p4" ] || die "the loop device did not expose its partitions"
-$SUDO mkfs.vfat -n "$LAYOUT_P2_LABEL" -i "$LAYOUT_P2_FAT_ID" "${L}p2" >/dev/null
-# $LAYOUT_EXT4_COMPAT is a flag list, so it is deliberately unquoted here (SC2086).
-# shellcheck disable=SC2086
-$SUDO mkfs.ext4 -q -F -L "$LAYOUT_P3_LABEL" -b 4096 -I 128 $LAYOUT_EXT4_COMPAT "${L}p3"
-# shellcheck disable=SC2086
-$SUDO mkfs.ext4 -q -F -m 1 -L "$LAYOUT_P4_LABEL" -b 4096 -I 256 $LAYOUT_EXT4_COMPAT "${L}p4"
-for p in 3 4; do
-	feat=$($SUDO dumpe2fs -h "${L}p$p" 2>/dev/null | sed -n 's/^Filesystem features: *//p')
-	note "p$p features: $feat"
-	case " $feat " in
-		*" orphan_file "*|*" metadata_csum_seed "*|*" bigtime "*|*" encrypt "*|*" casefold "*|*" verity "*)
-			die "mkfs produced a feature the vendor u-boot / 5.4 recovery kernel cannot read (DS3 §1)" ;;
-	esac
-done
-for p in 2 3 4; do $SUDO mount "${L}p$p" "$WORK/mnt/p$p"; done
+# --- 6. staging trees -------------------------------------------------------------------------
+# p3 and p4 are filled as plain directories, and step 10 makes each into its filesystem with
+# mke2fs -d, in userspace.  A filesystem the kernel writes through a mount records the mount's
+# time, count and path and places blocks by timing and CPU, so no two builds of it are the same
+# bytes; what mke2fs builds from the same tree is (measured 2026-11-28).  No loop device, no mount.
+say "6. staging trees (step 10 makes the filesystems from them)"
+$SUDO chown root:root "$WORK/mnt/p3" "$WORK/mnt/p4"
+$SUDO chmod 755 "$WORK/mnt/p3" "$WORK/mnt/p4"
 
 # --- 7. p3: the whole boot path ---------------------------------------------------------------
 say "7. p3 contents"
@@ -620,11 +621,105 @@ count=$($SUDO find "$WORK/mnt/p2" -mindepth 1 | wc -l)
 [ "$count" = 0 ] || die "p2 has $count entries; it must ship empty"
 note "0 entries"
 
-# --- 10. finalise -----------------------------------------------------------------------------
-say "10. finalise"
-$SUDO sync
-for m in p4 p3 p2; do $SUDO umount "$WORK/mnt/$m"; done
-$SUDO losetup -d "$L"; L=""
+# --- 10. filesystems from the staged trees ----------------------------------------------------
+say "10. filesystems (p2 vfat, p3 ext4, p4 ext4; DS3 §1), from the staged trees"
+# Extended attributes.  mke2fs writes an entry's attributes in the order the staging filesystem
+# lists them, and that order is the filesystem's own business: an entry with more than one is not
+# reproducible.  Seen 2026-11-28: a build on the host and one in the container stored
+# /var/log/journal's two ACLs in opposite order.  That directory is the only such entry in the root
+# filesystem, and systemd-tmpfiles sets both ACLs again at every boot (tmpfiles.d/systemd.conf,
+# "a+ /var/log/journal ..."), so the image ships it without them.  Any other entry with more than
+# one attribute stops the build.
+$SUDO python3 - "$WORK/mnt/p3" "$WORK/mnt/p4" <<'PY'
+import os, sys
+ACLS = {"system.posix_acl_access", "system.posix_acl_default"}
+SET_AT_BOOT = {"var/log/journal"}
+bad = []
+
+def check(path, top):
+    names = os.listxattr(path, follow_symlinks=False)
+    if len(names) < 2:
+        return
+    rel = os.path.relpath(path, top)
+    if rel in SET_AT_BOOT and set(names) <= ACLS:
+        for n in names:
+            os.removexattr(path, n, follow_symlinks=False)
+        print("   /%s: its %d ACLs removed; systemd-tmpfiles sets them at every boot" % (rel, len(names)))
+    else:
+        bad.append("/%s: %s" % (rel, ", ".join(sorted(names))))
+
+for top in sys.argv[1:]:
+    for dirpath, dirnames, filenames in os.walk(top):
+        check(dirpath, top)
+        for n in filenames:
+            check(os.path.join(dirpath, n), top)
+        for n in dirnames:
+            if os.path.islink(os.path.join(dirpath, n)):
+                check(os.path.join(dirpath, n), top)
+if bad:
+    print("make-image: FATAL: entries with more than one extended attribute, which mke2fs would store"
+          " in the staging filesystem's order (not reproducible):", file=sys.stderr)
+    for b in bad:
+        print("   " + b, file=sys.stderr)
+    sys.exit(1)
+PY
+# What this build wrote is newer than the source date: give it the source date, so that a file's
+# time says what went into the image, not when the build ran.  What came out of the root
+# filesystem tarball or the kernel package keeps its own time.
+clamped=$($SUDO find "$WORK/mnt/p3" "$WORK/mnt/p4" -newermt "@$SOURCE_DATE_EPOCH" | wc -l)
+$SUDO find "$WORK/mnt/p3" "$WORK/mnt/p4" -newermt "@$SOURCE_DATE_EPOCH" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+note "$clamped entries written by this build now carry the source date"
+# Access times are whenever tar unpacked a file, and mke2fs copies them: set them all to the source
+# date.  Children before their directory (-depth), so no read of a directory comes after its touch;
+# mke2fs takes each inode's times before it reads the inode's contents.
+$SUDO find "$WORK/mnt/p3" "$WORK/mnt/p4" -depth -exec touch -h -a -d "@$SOURCE_DATE_EPOCH" {} +
+truncate -s $(( LAYOUT_P2_SECTORS * 512 )) "$WORK/p2.img"
+# --invariant: no random serial, no clock; -h: the partition's start, as on the card.
+$SUDO mkfs.vfat --invariant -h "$LAYOUT_P2_START" -n "$LAYOUT_P2_LABEL" -i "$LAYOUT_P2_FAT_ID" "$WORK/p2.img" >/dev/null
+truncate -s $(( LAYOUT_P3_SECTORS * 512 )) "$WORK/p3.img"
+truncate -s $(( p4_sectors * 512 )) "$WORK/p4.img"
+# $LAYOUT_EXT4_COMPAT is a flag list, so it is deliberately unquoted here (SC2086).  sudo drops the
+# environment, so SOURCE_DATE_EPOCH goes to mke2fs by name: without it the superblock's times and
+# every inode's change and creation time are the moment of the build (seen 2026-11-28, the first
+# two builds of this step differed in 3270 blocks).
+# shellcheck disable=SC2086
+$SUDO env SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" mkfs.ext4 -q -F -L "$LAYOUT_P3_LABEL" -b 4096 -I 128 \
+	$LAYOUT_EXT4_COMPAT -U "$LAYOUT_P3_UUID" -E hash_seed="$LAYOUT_P3_HASH_SEED" -d "$WORK/mnt/p3" "$WORK/p3.img"
+# shellcheck disable=SC2086
+$SUDO env SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" mkfs.ext4 -q -F -m 1 -L "$LAYOUT_P4_LABEL" -b 4096 -I 256 \
+	$LAYOUT_EXT4_COMPAT -U "$LAYOUT_P4_UUID" -E hash_seed="$LAYOUT_P4_HASH_SEED" -d "$WORK/mnt/p4" "$WORK/p4.img"
+for p in 3 4; do
+	feat=$(dumpe2fs -h "$WORK/p$p.img" 2>/dev/null | sed -n 's/^Filesystem features: *//p')
+	note "p$p features: $feat"
+	case " $feat " in
+		*" orphan_file "*|*" metadata_csum_seed "*|*" bigtime "*|*" encrypt "*|*" casefold "*|*" verity "*)
+			die "mkfs produced a feature the vendor u-boot / 5.4 recovery kernel cannot read (DS3 §1)" ;;
+	esac
+done
+# Into the image at each partition's start; runs of zeros are skipped, so the image stays sparse.
+python3 - "$img" "$WORK/p2.img" $(( LAYOUT_P2_START * 512 )) "$WORK/p3.img" $(( LAYOUT_P3_START * 512 )) \
+	"$WORK/p4.img" $(( LAYOUT_P4_START * 512 )) <<'PY'
+import sys
+img, rest = sys.argv[1], sys.argv[2:]
+CHUNK = 1 << 20
+with open(img, "r+b") as out:
+    for part, off in zip(rest[0::2], map(int, rest[1::2])):
+        pos = data = 0
+        with open(part, "rb") as f:
+            while True:
+                b = f.read(CHUNK)
+                if not b:
+                    break
+                if b.count(0) != len(b):
+                    out.seek(off + pos)
+                    out.write(b)
+                    data += len(b)
+                pos += len(b)
+        print("   %s at byte %d: %d bytes, %d MiB of them not zero" % (part.rsplit("/", 1)[-1], off, pos, data >> 20))
+PY
+rm -f -- "$WORK/p2.img" "$WORK/p3.img" "$WORK/p4.img"
+
+say "11. finalise"
 img_sha=$(sha256sum -- "$img" | cut -d' ' -f1)
 img_size=$(stat -c %s "$img")
 (
@@ -669,6 +764,7 @@ mf_path() {
 	echo "dtb sha256       $(sha256sum -- "$WORK/uconsole-r01.dtb" | cut -d' ' -f1)"
 	echo "boot.scr sha256  $(sha256sum < "$WORK/boot.scr" | cut -d' ' -f1)"
 	echo "cmdline          $cmdline"
+	echo "source date      $SOURCE_DATE_EPOCH ($(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ), from $sde_from)"
 	echo "built            $(date -u +%Y-%m-%dT%H:%M:%SZ) on $(uname -sr)"
 } > "$manifest_file"
 build_ok=1

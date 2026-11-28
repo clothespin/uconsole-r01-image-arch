@@ -20,3 +20,6 @@ boot.scr
 # `lint`; the intended source is the user's own stock image at flash time.
 backup.bin
 backup.bin.*
+
+# pacman packages scripts/make-image-in-container.sh keeps between builds
+.cache/

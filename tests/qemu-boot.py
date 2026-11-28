@@ -130,6 +130,11 @@ def main():
             row("INFO", "accounts", run("id cpi | cut -c1-80; sudo -n -l -U cpi 2>/dev/null | tail -1 | sed 's/^ *//'").replace("\n", "; sudo: "))
             caps = run("getcap /usr/bin/newuidmap /usr/bin/newgidmap 2>/dev/null | tr '\\n' ';'")
             row("INFO", "file-capabilities", caps or "none on newuidmap/newgidmap")
+            # The image ships /var/log/journal without its ACLs (make-image.sh step 10: two
+            # attributes on one entry are not reproducible); systemd-tmpfiles sets them at boot.
+            acls = run("python3 -c \"import os; print(' '.join(sorted(os.listxattr('/var/log/journal'))) or 'none')\"")
+            row("PASS" if "system.posix_acl_access" in acls and "system.posix_acl_default" in acls else "FAIL",
+                "journal-acls-at-boot", f"/var/log/journal after boot: {acls}")
             row("INFO", "time-to-here", f"{time.time() - t0:.0f} s since power-on")
             child.sendline("poweroff")
             child.expect(pexpect.EOF, timeout=180)
