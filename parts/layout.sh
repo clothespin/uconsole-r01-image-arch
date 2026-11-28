@@ -1,6 +1,6 @@
 # The partition table and every size in the image — the single place the sizes live, so
-# ci/assert-layout.sh can compare a built image's sfdisk -d against the documented table instead of
-# trusting it.
+# scripts/verify-image.sh (row layout) can compare a built image's partition table against the
+# documented one instead of trusting it.
 #
 # The values are the image contract. They are the stock ClockworkPi
 # geometry, kept verbatim because the vendor u-boot's distro-boot scan and its `distro_bootpart`

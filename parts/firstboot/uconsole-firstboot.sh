@@ -4,12 +4,13 @@
 #   /p2/authorized_keys          installed as /root/.ssh/authorized_keys (0600) and deleted from p2
 #   /p2/r01-firstboot.conf       HOSTNAME=<name>, TIMEZONE=<Area/City>, one per line, optional
 #
-# The image ships no credential: no password hash, no key, no user. This is the only path that
-# works before the user has typed anything, and it is the flasher's file, not the image's.
+# The image ships no key and no credential of any one card: root and cpi have only the public
+# default passwords, marked expired, which the first login replaces. A key on p2 is the only way in
+# that works before anyone has typed a password, and it is the flasher's file, not the image's.
 #
-# Carried in shape from the lab's image-assembly script (the implementation the image contract
-# names), simplified to what the contract says. Not re-tested in this repo: it needs a booted
-# card, and no image built here has been booted.
+# Carried in shape from the lab's image-assembly script, simplified to what the image contract
+# says. On the lab board, 2026-11-28, an image built here ran it: root's key came from p2 and the
+# marker was left.
 set -eu
 marker=/root/.firstboot-done
 [ -e "$marker" ] && exit 0

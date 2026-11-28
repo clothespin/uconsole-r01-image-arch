@@ -118,12 +118,13 @@ Boot-script rules (all asserted by `verify-image.sh`):
 
 First-boot state: `uconsole-grow-rootfs.service` enabled in `sysinit.target.wants`
 (it must run before the switch-root), `uconsole-firstboot.service` in `multi-user.target.wants`,
-`ssh-host-keys.service` in both `multi-user.target.wants` and `sshd.service.requires`; the twelve
+`ssh-host-keys.service` in both `multi-user.target.wants` and `sshd.service.requires`; the thirteen
 4G/GNSS/battery/selftest units
 are installed and **off** (no enablement symlink anywhere — `units-quiescent` row). There is no
 clatd any more: the modem's RNDIS firmware NATs IPv4 itself, so the image ships no CLAT. Credentials:
 no host keys, no `authorized_keys`, no `/root/.ssh`, no shell history, no `*.psk`, no populated
-`machine-id`, and root's `shadow` field must stay locked — all checked as rows.
+`machine-id`, and `root` and `cpi` carry only the public default passwords, marked expired so that
+the first login sets new ones — all checked as rows.
 
 ## The first image from a provisioned root filesystem (2026-11-28)
 
@@ -350,7 +351,7 @@ What that does **not** prove, and what nobody should read into it:
 | `tests/run-tests.sh`, `tests/p3-stray-test.sh`, `tests/write-image-test.sh` | the failure-side tests |
 | `docs/write-and-recover.md` | writing on Linux, verifying, boot order (what is and is not established), boot failure steps |
 | `docs/flash.md`, `docs/recovery.md`, `docs/boot-chain.md` | not written: the flash/recovery procedure went into `docs/write-and-recover.md`; the four boot-chain invariants are still unclaimed |
-| `--distro` switch | stub only: shaped for, not built |
+| `--distro` switch | not built: the builder makes Arch images only |
 
 ## What this repo must never contain (enforced by `lint`)
 

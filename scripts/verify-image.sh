@@ -184,9 +184,9 @@ fi
 
 # --- 3b. the base rootfs: rows that only an image with one can answer ---------------------------
 # These are the rows an image built without a root filesystem SKIPs. With a tree in
-# p4 they are judged, and a tree that is a captured card rootfs is judged as what it is: the image
-# contract wants root locked and no cpi password, and a capture has both, so those rows FAIL and
-# say why.
+# p4 they are judged, and a tree that is a captured card rootfs is judged as what it is: the account
+# rule wants root and cpi with the public default passwords, marked expired, and a capture carries
+# that card's own password hashes, so those rows FAIL and say why.
 if [ "$testbed" = 1 ] && [ "$has_base" = 0 ]; then
 	row FAIL testbed-base "a TESTBED image must carry the rootfs it was built around, and p4 has none"
 fi

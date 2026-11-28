@@ -2,7 +2,7 @@
 # and selected by the vendor u-boot's distro-boot stage:
 #   boot_a_script=load ${devtype} ${devnum}:${distro_bootpart} ${scriptaddr} ${prefix}${script}; source ${scriptaddr}
 # over prefixes "/" then "/boot/", after extlinux/extlinux.conf (which must be absent, or this file
-# is never reached — docs/boot-chain.md invariant 1).
+# is never reached; verify-image.sh's row p3-only-contract-files fails an image that has one).
 #
 # What it does, and nothing else: pick the kernel filename and the dtb filename, load both,
 # booti. No vendor fallback, no USE-* switches, no marker writes other than the rollback marker
