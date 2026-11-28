@@ -53,9 +53,10 @@ scripts/make-image.sh --check-inputs      # print the input table and stop (what
 scripts/make-image.sh --rootfs <rootfs-arch-….tar.zst>   # the release path: a provisioned root filesystem in p4
 tests/qemu-boot.py out/<img> --kernel-pkg <pkg> [--login root:<default password>]   # boot it in QEMU's virt machine
 scripts/make-image.sh --testbed-base DIR  # TESTBED-… .img from a local rootfs tree — never a release
+scripts/write-image.sh --target /dev/sdb --image out/<img> --show      # print what the target is, write nothing
 scripts/write-image.sh --target /dev/sdb --image out/<img> --dry-run   # print the plan, write nothing
-scripts/write-image.sh --target /dev/sdb --image out/<img> --yes       # write, then re-read it
-scripts/mk-card.sh --target /dev/sdb --image <known-good img> --yes    # the recovery direction
+scripts/write-image.sh --target /dev/sdb --image out/<img> --expect-serial <its serial> --yes   # clear, write, re-read all of it
+scripts/mk-card.sh --target /dev/sdb --image <known-good img> --expect-serial <its serial> --yes  # the recovery direction
 ```
 
 Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--bootloader` /

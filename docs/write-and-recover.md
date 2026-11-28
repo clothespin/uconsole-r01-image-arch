@@ -35,7 +35,7 @@ through the same tool, and a renamed file cannot slip past it.
 
 ```
 scripts/write-image.sh --target /dev/sdb --image out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img --dry-run
-scripts/write-image.sh --target /dev/sdb --image out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img --yes
+scripts/write-image.sh --target /dev/sdb --image out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img --expect-serial <its serial> --yes
 ```
 
 `--dry-run` prints every command and runs none of them; `--yes` is what authorises the write. Real
@@ -224,7 +224,7 @@ corrupted before"), and the fix is a rewrite, not a repair.
 ## 8. The recovery card
 
 ```
-scripts/mk-card.sh --target /dev/sdb --image <the image that last worked> --yes
+scripts/mk-card.sh --target /dev/sdb --image <the image that last worked> --expect-serial <its serial> --yes
 ```
 
 `mk-card.sh` is a wrapper, not a second writer: every refusal in §3 applies unchanged. It adds the
@@ -252,3 +252,15 @@ stops.
   (§3).
 - **`grow-rootfs` on first boot, the panel, and `boot.scr`'s payload checks** are still only provable
   on hardware.
+
+## Since 2026-11-28
+
+- A real write needs `--expect-serial` (since 2026-11-24): the target's own serial, which
+  `--show` prints. `mk-card.sh` passes it on; before 2026-11-28 it could not, so every real write
+  of a recovery card between those two dates was refused by the writer. The commands above
+  include it now.
+- The writer clears the target's old partition-table and filesystem signatures before the
+  write (`wipefs -a`, on each partition and on the disk). A reused card that held a GPT keeps the
+  backup header in its last sector otherwise, far past the 4 GiB the image covers.
+- The read-back covers the whole image, not only its first MiB.
+
