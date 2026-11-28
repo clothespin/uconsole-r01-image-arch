@@ -24,9 +24,9 @@ repo went to a loop device. `scripts/qemu-boot.sh` and `ci/*.sh` remain unbuilt.
 
 | edge | input | pin (this build) |
 |---|---|---|
-| E2 | `linux-uconsole-r01-7.3.5.r01.1-1-riscv64.pkg.tar.zst` | `86c2283370f0313c740f435a1e695e01b10ea94380b1774cbaf303b56403fc97` |
-| E3 | the rootfs overlay repo's `files.sha256` (94 entries) | `66bfdd0fa9ba4d0724f22dcf104808ee958f69fab46d2af9ac612c0c94cf2528` |
-| D15 | vendor boot region, `pkg/backup.bin.xz` in the lab tree | raw `2eb83d92e9fe14654dca7ae0ac3dd1d90a90c0d391ccf60e5b1ef877a100f44e` (33546240 B) |
+| E2 | `linux-uconsole-r01-7.3.5.r01.4-2-riscv64.pkg.tar.zst`, CI's reproducible build | `eb1a68473c39925b49efcf2b4058a7cfbcbf29a72494af6415737b13aeb27e26` |
+| E3 | `uconsole-r01-board`'s `files.sha256` (96 entries) | `20a087ba014c5da67ecf20cbe348ee37d0411a47ffb5805d2dd2d1a5cb765370` |
+| D15 | the vendor boot region, `vendor/boot-region.bin.xz` in this repository | raw `2eb83d92e9fe14654dca7ae0ac3dd1d90a90c0d391ccf60e5b1ef877a100f44e` (33546240 B) |
 
 Two honest notes on that table:
 
@@ -34,13 +34,14 @@ Two honest notes on that table:
   The overlay is the board files of `uconsole-r01-board`, pinned by the hash of its manifest.
   `--rootfs` takes the tarball `uconsole-r01-rootfs-arch` builds (first one: 2026-11-28); that is
   the release path. Without it `p4` is *kernel package + overlay and nothing else*. The builder pins the overlay repo's `files.sha256` by hash
-  and re-verifies all 94 entries inside the image, so the pin is as strong as a tarball pin — but a
+  and re-verifies all 96 entries inside the image, so the pin is as strong as a tarball pin — but a
   userland-less p4 cannot boot to a shell, and this README must not pretend otherwise.
-- **The boot region is embedded by default** (`--no-bootloader` writes the zero-filled region
-  instead). Nothing vendor-owned is committed: the blob is read from the lab tree at build time and
-  its raw sha256 recorded in `out/*.build-manifest.txt`. §2.4's "the published image must not carry
-  it" and D15's "the shipped image boots" are still in tension — that call is the operator's, and
-  the switch is how it gets made.
+- **The boot region is embedded by default**, from `vendor/boot-region.bin.xz`, committed here since
+  2026-11-28 (publish plan D15, D22): the vendor boot chain, byte for byte as ClockworkPi's stock
+  image has it. `NOTICE.md` records what it is and that no licence over it is claimed; `TAKEDOWN.md`
+  is how it goes if a rights holder asks. `--bootloader FILE` takes a region extracted from a
+  ClockworkPi image with `scripts/extract_bootloader.sh` instead; `--no-bootloader` writes the
+  zero-filled region.
 
 ## How to build, verify, test
 
@@ -315,16 +316,16 @@ What that does **not** prove, and what nobody should read into it:
 
 - **Never flashed, never booted.** `boot.scr`'s own syntax, its payload checks, the vendor u-boot's
   distro-boot path, grow-rootfs on first boot and the panel are unproven here.
-- **CI builds and boots an image, but not a card image.** Since 2026-11-28 the repository is on
+- **CI builds and boots the card image.** Since 2026-11-28 the repository is on
   GitHub (private): `lint` and `tests` (units, the p3 rule, the card writer on loop devices) run
   green on every push, and `pipeline.yml`, started by hand, builds the whole chain from the
   repositories' `main` - the kernel package, the Arch root filesystem, the image - then runs
   `verify-image.sh` and boots the image in QEMU, reading the other repositories with read-only
   deploy keys. Its first green run, 2026-11-28, took 44 minutes: verify 44 PASS, 0 FAIL; in QEMU a
-  login prompt at 44 s, a new password demanded, `running` with no failed unit. It builds with
-  `--no-bootloader`, because the vendor boot region is not in a repository yet, so its image does
-  not boot a board and is not kept; the run keeps its records. A card built here from CI's kernel
-  package, with the boot region, passed the lab's acceptance on the board the same day. The
+  login prompt at 44 s, a new password demanded, `running` with no failed unit. Since the boot
+  region is in this repository it builds the card image itself; it keeps the run's records, not
+  the 4 GiB file. A card built here from CI's kernel package, with the boot region, passed the
+  lab's acceptance on the board on 2026-11-28. The
   placeholder jobs in `ci.yml` (`e2e`, `assert-layout`, `qemu-boot`, `write-verify`) stay
   `if: ${{ false }}`.
 - **No base rootfs**, therefore no userspace: two rows SKIP rather than guess, and the image cannot
@@ -356,8 +357,9 @@ What that does **not** prove, and what nobody should read into it:
 ## What this repo must never contain (§2.4, enforced by `lint`)
 
 - Patch text, kernel config symbols, userspace package choices, firmware blobs.
-- **The raw 0–32 MiB vendor bootloader.** It is read from the lab tree at build time, never tracked
-  (`.gitignore` covers `backup.bin*`); `lint` is the second line of defence.
+- **A raw card dump** (`backup.bin*`: the stock image's first 32 MiB as copied off a card):
+  `.gitignore` covers it and `lint` fails on it. The boot region itself is committed as a reviewed
+  extract, `vendor/boot-region.bin.xz` (D22, `NOTICE.md`).
 - Anything on the cross-cutting forbidden list (§2.6), identical in all five repos — which is what
   makes `backup.bin*`, `extlinux.conf` and `grub.cfg` a lint failure here rather than a review
   comment.
@@ -369,13 +371,13 @@ kernel string on purpose: the release is named after the one number a user can c
 
 ## CI: what it proves today
 
-`ci.yml` runs exactly one job with a body, `lint`: it fails on any tracked path matching §2.6 (which
-includes the vendor bootloader and `extlinux.conf`). The other four jobs stay disabled with the work
-named in a TODO; R4a built the local equivalents (`make-image.sh`, `verify-image.sh`,
-`tests/run-tests.sh`) but enabled no job, because a job that has never run green must not claim to.
+`ci.yml` runs `lint` (any tracked path matching §2.6, which includes raw card dumps and
+`extlinux.conf`) and `tests` on every push; `pipeline.yml`, started by hand, builds the kernel, the
+root filesystem and the card image, verifies the image and boots it in QEMU (see "What this run
+proves"). The placeholder jobs in `ci.yml` stay disabled.
 
-## Licence — inherited, never invented (D5)
+## Licence
 
-`LICENSE` is a pointer, not a licence: it records the inheritance and where the upstream texts live.
-Nothing third-party is redistributed from this repo — the vendor bootloader is not committed (§2.4) and
-the two inputs are fetched by checksum — so there is deliberately no vendor licence text here.
+`LICENSE`: MIT, for this repository's own files (publish plan D23). The one piece of third-party
+material committed here, the vendor boot region, and the terms each part of an image carries:
+`NOTICE.md`. No licence over the boot region is claimed.

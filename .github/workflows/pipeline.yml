@@ -16,9 +16,9 @@ name: pipeline
 # repositories are read with read-only deploy keys (secrets DEPLOY_KEY_*).
 #
 # What a green run does not prove: anything about the board.  QEMU has no panel, Wi-Fi chip,
-# modem or USB gadget.  The image is built with --no-bootloader - the vendor boot region is not in
-# a repository yet - so it is not a card image, and it is not kept: the run keeps its records
-# (manifest, checksums, the verifier's rows, the QEMU transcript), not the 4 GiB file.
+# modem or USB gadget.  The image is a card image - the vendor boot region is in this repository
+# since 2026-11-28 (vendor/boot-region.bin.xz) - but this workflow does not keep it: the run keeps
+# its records (manifest, checksums, the verifier's rows, the QEMU transcript), not the 4 GiB file.
 
 on:
   workflow_dispatch:
@@ -190,7 +190,7 @@ jobs:
         run: |
           set -eu
           image/scripts/make-image-in-container.sh --rootfs "$(ls "$PWD"/rootfs-out/rootfs-arch-*.tar.zst)" \
-            --kernel-pkg "${{ steps.kpkg.outputs.path }}" --overlay-repo "$PWD/board" --no-bootloader \
+            --kernel-pkg "${{ steps.kpkg.outputs.path }}" --overlay-repo "$PWD/board" \
             --out "$PWD/image-out" --scratch "$RUNNER_TEMP/scratch-image"
 
       - name: 3. verify-image
@@ -199,7 +199,7 @@ jobs:
         run: |
           set -eu
           image/scripts/verify-image.sh --image "$(ls "$PWD"/image-out/*.img)" \
-            --kernel-pkg "${{ steps.kpkg.outputs.path }}" --overlay-repo "$PWD/board" --no-bootloader \
+            --kernel-pkg "${{ steps.kpkg.outputs.path }}" --overlay-repo "$PWD/board" \
             --scratch "$RUNNER_TEMP/scratch-verify" 2>&1 | tee verify.txt
           grep -q '^VERDICT: PASS' verify.txt
 

@@ -1,24 +1,21 @@
-# Not a licence — an inheritance record (D5)
+MIT License
 
-`16-publish-wbs.md` D5: *no invented licence*. Each repo documents its inheritance and ships the
-upstream licence texts. This file names what this repo's contents inherit and where the upstream texts
-live. It grants nothing on its own authority.
+Copyright (c) 2026 clothespin
 
-## Inheritance
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-| what | inherits from | licence | where the upstream text lives |
-|---|---|---|---|
-| `parts/layout.sh`, `scripts/*`, `ci/*`, `Makefile` — the build logic we wrote | us | **undecided** — `audit-licence.md` row 1 records that no decision has been taken for our own files | nothing to vendor until PB1 decides |
-| `parts/boot.cmd` / `boot.scr.in` | the U-Boot script format (U-Boot is GPL-2.0+) | our script text on a documented format; no U-Boot source is copied | U-Boot's own `Licenses/` in the U-Boot source, if any U-Boot code ever lands here |
-| the `.img` this repo produces | assembles the kernel package (E2) and the rootfs tarball (E3) | the union of those two artefacts' licences, carried by their own files | in the artefacts themselves, not here |
-| the raw 0–32 MiB vendor bootloader | ClockworkPi stock image | **not shipped** — `audit-licence.md` row 2: do-not-ship, no terms recorded | never in this repo: the user's own stock image supplies it at flash time (§2.4, `docs/flash.md`) |
-| `docs/*.md` — prose we wrote | us | undecided, as row 1 | — |
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-## Standing rules for whoever adds files
-
-1. Never add a licence text of our own invention (D5).
-2. Never commit the vendor bootloader, a vendor DTB or a vendor kernel: D3/D4, §2.4, and `lint` fails
-   on `backup.bin*`, `uc_board.dtb`, `vmlinuz-stock*` (§2.6). Committing it would also break the
-   promise `assert-layout` makes about the published image.
-3. Firmware blobs are `uconsole-r01-board`'s business, and there are exactly three (§2.7). They reach an image
-   through E3, never through this repo.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

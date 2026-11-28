@@ -42,14 +42,14 @@ INPUT_KERNEL_PKG_SHA256=${UC_R01_KERNEL_PKG_SHA256:-eb1a68473c39925b49efcf2b4058
 INPUT_OVERLAY_MANIFEST_SHA256=20a087ba014c5da67ecf20cbe348ee37d0411a47ffb5805d2dd2d1a5cb765370
 
 # D15 — the vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
-# pkg with an OpenSBI fork and U-Boot 2022.01. Not redistributed from this repo (§2.4, and .gitignore
-# refuses backup.bin*); the build takes it as an input. The pin is over the *uncompressed* region,
-# because that is what lands in the image; an .xz is accepted and decompressed.
+# pkg with an OpenSBI fork and U-Boot 2022.01. Committed in this repository as
+# vendor/boot-region.bin.xz since 2026-11-28 (publish plan D22; NOTICE.md says what it is and what is
+# not claimed). The pin is over the *uncompressed* region, because that is what lands in the image;
+# an .xz is accepted and decompressed, so a region extracted with scripts/extract_bootloader.sh from
+# a ClockworkPi image is accepted too.
 INPUT_BOOTLOADER_LEN=33546240
 INPUT_BOOTLOADER_SHA256=2eb83d92e9fe14654dca7ae0ac3dd1d90a90c0d391ccf60e5b1ef877a100f44e
-# The container hash of the copy in the lab tree, printed as provenance when that file is used. The
-# extraction alternative (scripts/extract_bootloader.sh in uconsole-r01-arch) produces the same
-# region from a vendor image the user supplies; the pin above is what makes the two equivalent.
+# The hash of the committed .xz file, printed as provenance when that file is used.
 INPUT_BOOTLOADER_XZ_SHA256=d88b75a9201fb2582d4b5b5a6e31522847f98e4b4ec32770444bce474e10d87a
 
 # Where each input is expected to be found when the caller names no path. These are lab paths, not
@@ -62,7 +62,7 @@ input_default_overlay_repo() {
 	printf '%s' "${UC_R01_OVERLAY_REPO:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-board}"
 }
 input_default_bootloader() {
-	printf '%s' "${UC_R01_BOOTLOADER:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-arch/pkg/backup.bin.xz}"
+	printf '%s' "${UC_R01_BOOTLOADER:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/vendor/boot-region.bin.xz}"
 }
 
 # The console: the kernel's, with the Powerline Terminus font and its Unicode map set through

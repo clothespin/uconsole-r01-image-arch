@@ -16,8 +16,9 @@ boot.scr
 *.raw
 *.loop
 
-# never commit the vendor bootloader region (§2.4). Ignoring it is a second line of defence behind
-# `lint`; the intended source is the user's own stock image at flash time.
+# never commit a raw card dump (§2.4): the stock image's first 32 MiB as copied off a card. The boot
+# region itself is committed as vendor/boot-region.bin.xz (publish plan D22), a reviewed extract;
+# this rule and `lint` keep the raw dumps out.
 backup.bin
 backup.bin.*
 

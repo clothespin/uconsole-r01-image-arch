@@ -29,7 +29,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Forbidden tracked paths (§2.6) and no vendor bootloader committed (§2.4)
+      - name: Forbidden tracked paths (§2.6) and no raw card dump (§2.4)
+        # The boot region is committed on purpose, as vendor/boot-region.bin.xz (publish plan D22);
+        # what stays forbidden is a raw dump of a card (backup.bin*), among the §2.6 list.
         run: |
           set -eu
           pattern='(^|/)(pkg|ref|harvest)/|vmlinuz-stock|uc_board\.dtb|backup\.bin|grub\.cfg|extlinux\.conf|Image-5\.4|linux-5\.4|\.ko$|(^|/)lib/modules/|ML-TRIED|ML-OK'
