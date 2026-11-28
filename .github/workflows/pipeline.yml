@@ -87,7 +87,9 @@ jobs:
         id: src
         run: |
           echo "series=$(tr -d '[:space:]' < kernel-arch/patches/PATCHES-REV)" >> "$GITHUB_OUTPUT"
-          echo "kernel=$(git -C kernel-arch rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # The last commit that changed what the build reads, not HEAD: a change to its README is
+          # not a new kernel (ci/build.sh dates the build by the same commit).
+          echo "kernel=$(git -C kernel-arch log -1 --format=%H -- packaging ci config firmware patches)" >> "$GITHUB_OUTPUT"
 
       - name: uconsole-r01-patches, at that commit
         uses: actions/checkout@v4
