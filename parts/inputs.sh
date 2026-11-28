@@ -30,9 +30,9 @@ INPUT_KERNEL_PKG_SHA256=574b1717ae1dde147aaf5931b102101201b21e6533f1afc6e07e6d80
 # and its own hash is what ties this build to one version of that tree. The Arch root filesystem
 # tarball E3 also names does not exist yet (uconsole-r01-rootfs-arch has no provisioner, see
 # README); --rootfs accepts it when it does.
-# Pinned: uconsole-r01-board c4c0f52 (2026-11-27), 96 entries: the console font, its Unicode map
+# Pinned: uconsole-r01-board 6f6dc8d (2026-11-28), 96 entries: the console font, its Unicode map
 # and /etc/vconsole.conf arrive with the overlay now, and /etc/kmscon/kmscon.conf is gone (D33).
-INPUT_OVERLAY_MANIFEST_SHA256=6cb7633db1da1e4123832c55fc0c537829485523c989cee548acb057e352e67a
+INPUT_OVERLAY_MANIFEST_SHA256=20a087ba014c5da67ecf20cbe348ee37d0411a47ffb5805d2dd2d1a5cb765370
 
 # D15 — the vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
 # pkg with an OpenSBI fork and U-Boot 2022.01. Not redistributed from this repo (§2.4, and .gitignore
