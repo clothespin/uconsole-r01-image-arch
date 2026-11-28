@@ -40,10 +40,10 @@ scripts/write-image.sh --target /dev/sdb --image out/TESTBED-uconsole-r01-arch-7
 build host, dry run against the testbed image with a 5120 MiB loop device as the target:
 
 ```
-!! TESTBED IMAGE - TESTBED-uconsole-r01-arch-7.3.5-r01.1.img carries lab credentials (captured root password hash,
+!! TESTBED IMAGE — TESTBED-uconsole-r01-arch-7.3.5-r01.1.img carries lab credentials (captured root password hash,
 !! /root/.ssh, two iwd profiles). It must never be published, shared, or handed to anyone, and this
 !! card must not leave the lab. Lab operation only.
-write-image: hashing out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img (4096 MiB) - read-only, and the check that decides
+write-image: hashing out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img (4096 MiB) — read-only, and the check that decides
 write-image: digest  0d410c5f0f34bb955fb2ad9fdd46d767ff008570b76500547c0ebf2f760c9e2f  matches out/SHA256SUMS
 write-image: target /dev/loop1  whole disk loop1, removable=1, model=a loop device (a file, not a disk), 5120 MiB
 write-image: will write TESTBED-uconsole-r01-arch-7.3.5-r01.1.img -> /dev/loop1, destroying whatever is on /dev/loop1
@@ -53,7 +53,7 @@ write-image: will write TESTBED-uconsole-r01-arch-7.3.5-r01.1.img -> /dev/loop1,
 + head -c 1048576 out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img > $HOME/projects/.scratch/write-image-20261122-235635-I6pD/image-head
 + sudo -n sfdisk -d /dev/loop1 > $HOME/projects/.scratch/write-image-20261122-235635-I6pD/target.table
 + sfdisk -d out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img > $HOME/projects/.scratch/write-image-20261122-235635-I6pD/image.table
-write-image: dry run - nothing written, nothing read back; /dev/loop1 untouched
+write-image: dry run — nothing written, nothing read back; /dev/loop1 untouched
 ```
 
 (The 5 GiB target's backing file reported `0` KiB used afterwards - the measurable statement that a dry run
@@ -137,7 +137,7 @@ script should gain a macOS target-qualification path (its own `diskutil`-based c
 
 Three levels, strongest last:
 
-1. **The writer's own read-back** - first MiB + partition table, against the image (3). Catches a truncated or misdirected
+1. **The writer's own read-back** - first MiB + partition table, against the image (section 3). Catches a truncated or misdirected
    write, which is the realistic failure.
 2. **`scripts/verify-image.sh`** re-reads the built file: 22 PASS / 0 FAIL / 2 SKIP on the release image, 26 PASS / 2 FAIL
    on the testbed image (the two FAILs are the capture's own credentials, which is the testbed mode working). It proves
@@ -189,7 +189,7 @@ bring-up of the board.
 5. **Reboot a wedged-but-powered board** with `/root/r01-hardreboot.sh` on the board: it raises the sysrq mask to 176 and
    does `s`, `u`, `b` in that order - never `b` first, which is a power cut with extra steps. The lab lists it as the
    first recovery path.
-6. **Re-flash the card** - that is `scripts/mk-card.sh` (8). This is the step that needs a reader and a known-good
+6. **Re-flash the card** - that is `scripts/mk-card.sh` (section 8). This is the step that needs a reader and a known-good
    image, so it is last, not first.
 7. **Last resort, and not ours:** with the card removed the D1 enumerates on USB as `1f3a:efe8` (Allwinner FEL), so a
    BootROM DRAM load is possible without a card. Nobody in this repo has run it; it is recorded so the option exists.
@@ -203,24 +203,24 @@ card has corrupted before), and the fix is a rewrite, not a repair.
 scripts/mk-card.sh --target /dev/sdb --image <the image that last worked> --expect-serial <its serial> --yes
 ```
 
-`mk-card.sh` is a wrapper, not a second writer: every refusal in 3 applies unchanged. It adds the two things
+`mk-card.sh` is a wrapper, not a second writer: every refusal in section 3 applies unchanged. It adds the two things
 "known-good" means:
 
 - it **refuses a `TESTBED-…` image** - that image carries lab credentials (captured root password hash, `/root/.ssh`,
   two iwd profiles) and has never been proven to boot, so it cannot be the card you recover with. Writing one
   deliberately is `write-image.sh`, which prints the credential warning instead of pretending;
 - on a successful write it records the card in `out/card-<UTC>.txt` (device, image name, digest, host, time;
-  `--record-dir` puts it elsewhere) and prints the checklist of 7. The record-writing path is the one part of `mk-card.sh`
+  `--record-dir` puts it elsewhere) and prints the checklist of section 7. The record-writing path is the one part of `mk-card.sh`
   with state beyond the write, so `tests/write-image-test.sh`'s `mk-card-records-card` case checks it on a loop device.
 
-Then put the card in, power on, and go to 7 step 3: the console is where a boot either happens or stops.
+Then put the card in, power on, and go to section 7, step 3: the console is where a boot either happens or stops.
 
 ## 9. What is still unproven
 
 - **Nothing has been written to a real card or booted** - every write above went to a loop device.
-- **macOS is unsupported** (4) - no host, no lab record, no procedure.
-- **The boot-order claim is not established** (6); what is established is that the BootROM boots from the card.
-- **`write-image.sh` has no stall watchdog** - for the lab's `14cd:1212` reader use the lab script (3).
+- **macOS is unsupported** (section 4) - no host, no lab record, no procedure.
+- **The boot-order claim is not established** (section 6); what is established is that the BootROM boots from the card.
+- **`write-image.sh` has no stall watchdog** - for the lab's `14cd:1212` reader use the lab script (section 3).
 - **`grow-rootfs` on first boot, the panel, and `boot.scr`'s payload checks** are still only provable on hardware.
 
 ## Since 2026-11-28

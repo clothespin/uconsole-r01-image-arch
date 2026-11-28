@@ -1,7 +1,7 @@
 # uconsole-r01-image
 
 The uConsole R-01 image: partition table, `boot.scr` and how to generate it, `make image`, the card
-writer and verifier, and the instructions to flash a card and recover from a bad flash. This is the
+writer and verifier, and the instructions for flashing a card and for recovery. This is the
 repo where a user can brick their card and the only repo that ships an `.img` file.
 
 **Download:** The image this repository builds is published every night, from every repository's
@@ -10,8 +10,7 @@ https://github.com/clothespin/uconsole-r01-rootfs-arch/releases/latest (`uconsol
 and `SHA256SUMS`). The install guide is in `uconsole-r01-docs` (`content/user/install.md`).
 
 **The builder.** `scripts/make-image.sh` assembles the image (a 4096 MiB sparse `.img`) from three
-inputs - each pinned to a sha256 (`parts/inputs.sh`) - and the console payload (which none of the
-three carries). `scripts/verify-image.sh` re-reads the built file and prints one PASS/FAIL/SKIP line
+inputs, each pinned to a sha256 (`parts/inputs.sh`). `scripts/verify-image.sh` re-reads the built file and prints one PASS/FAIL/SKIP line
 for each clause in the contract. `tests/run-tests.sh` verifies the failure side of the contract -
 that a missing or substituted input will stop the build with exit code 3 without writing anything.
 Images built with a provisioned root filesystem booted on the lab board on 2026-11-28 and passed the
@@ -23,7 +22,7 @@ removable disk, but only if the image's sha256 matches a `SHA256SUMS` file besid
 target device is a whole disk and not mounted or used as swap and not the system disk this host is
 running from and is at least as large as the image. `scripts/mk-card.sh` is the same but for writing
 a known-good image to a recovery card. `docs/write-and-recover.md` contains the operator's procedure
-for writing images to cards and recovering a bricked card. `tests/write-image-test.sh` demonstrates
+for writing images to cards and for getting a board that does not boot back. `tests/write-image-test.sh` demonstrates
 each refusal and a successful write to a loop device (11/11). It wrote the card that passed the
 lab's acceptance tests on 2026-11-28.
 
@@ -85,8 +84,9 @@ seeds pinned in `parts/layout.sh`; p2 is built with `mkfs.fat --invariant`. Ever
 firmware/ vendor/`. `make-image-in-container.sh` runs it in the container image and on the day of
 the Arch Linux Archive that `parts/build-env` pins (the same pins as the kernel's), so `mke2fs`,
 `mkfs.fat`, `mkimage` and `dtc` and the defaults they read do not depend on the build host. Measured
-twice on the build host, twice in the container, and a host build against a container build: the
-image is identical at every step and passes `verify-image.sh` (45/0) and the QEMU boot test. And
+twice on the build host, twice in the container, and a host build against a container build, from
+the same inputs: each pair identical, and that image passed `verify-image.sh` (45/0) and the QEMU
+boot test. And
 across machines: the pipeline on GitHub's runner and a build on the build host, from the same
 commits at the same time, gave the same kernel package (`eb1a6847…`), the same root filesystem
 tarball (`5e51a539…`) and the same image (`334e28a9…`, `--no-bootloader`).
@@ -123,12 +123,13 @@ The rules for the boot script (all asserted by `verify-image.sh`):
 
 First boot state: `uconsole-grow-rootfs.service` enabled in `sysinit.target.wants` (it must run
 before switch-root), `uconsole-firstboot.service` enabled in `multi-user.target.wants`,
-`ssh-host-keys.service` in both `multi-user.target.wants` and `sshd.service.requires`; the twelve
+`ssh-host-keys.service` in both `multi-user.target.wants` and `sshd.service.requires`; the thirteen
 4G/GNSS/battery/selftest units are installed but **off** (there is no enablement symlink anywhere -
 `units-quiescent` row). There is no `clatd` any more: the modem's RNDIS firmware does IPv4 NAT by
 itself, so the image ships no CLAT. Credentials: no host keys, no `authorized_keys`, no
-`/root/.ssh`, no shell history, no `*.psk`, no populated `machine-id` and root's `shadow` field must
-remain locked - all checked as rows.
+`/root/.ssh`, no shell history, no `*.psk`, no populated `machine-id`, and `root` and `cpi` carry
+only the public default passwords, marked expired so that the first login sets new ones - all
+checked as rows.
 
 ## The first image from a provisioned root filesystem (2026-11-28)
 
@@ -225,10 +226,10 @@ tree. The cachedir bind mount is what lets the download check pass; it also keep
 packages in `~/.scratch/pacman-pkg/` for a re-run.
 
 The transaction installed eight packages (199 -> 207) from `$HOME/projects/.scratch/pacman-pkg/`:
-kmscon 10.1.0-1, kmscon-terminfo 10.10-1, libdrm 2.4.134-1, libpciaccess 0.19-1, libtsm 4.8.0-1,
+kmscon 10.1.0-1, kmscon-terminfo 10.1.0-1, libdrm 2.4.134-1, libpciaccess 0.19-1, libtsm 4.8.0-1,
 libxkbcommon 1.13.2-1, xkeyboard-config 2.49-1, otf-commit-mono-nerd 3.5.1-2. The package archives
-that pin them (`sha256` of the two that were named on the command line; the same mirror the lab's
-provisioning script installs them from by name): `kmscon-10.1.0-1-riscv64.pkg.tar.zst`
+that pin them (`sha256` of the two that were named on the command line, from the same mirror the
+lab's provisioning script installs them from by name): `kmscon-10.1.0-1-riscv64.pkg.tar.zst`
 `986574ee4c39052b4aa1d610f16b929b4322d95aafda4cec4a6f568269e9c98d` and
 `otf-commit-mono-nerd-3.5.1-2-any.pkg.tar.zst`
 `62d6fa2a3d3caf7319eadff3d81dbaf8947b0c0319a3a26888313e15a196e1b6`. After the run `ldd /usr/bin/kmscon` inside the tree reported no unresolved library, and `usr/bin/kmscon` is `ELF 64-bit LSB pie executable, UCB RISC-V … dynamically linked`.
@@ -256,7 +257,7 @@ cache; `O_DIRECT` reads were used until 2026-11-28 and fail with the `dd` of Ubu
 testbed image, target a 5120 MiB loop device:
 
 ```
-!! TESTBED IMAGE - TESTBED-uconsole-r01-arch-7.3.5-r01.1.img carries lab credentials (captured root password hash,
+!! TESTBED IMAGE — TESTBED-uconsole-r01-arch-7.3.5-r01.1.img carries lab credentials (captured root password hash,
 !! /root/.ssh, two iwd profiles). It must never be published, shared, or handed to
 !! anyone, and this card must not leave the lab. Lab operation only.
 write-image: digest  0d410c5f0f34bb955fb2ad9fdd46d767ff008570b76500547c0ebf2f760c9e2f  matches out/SHA256SUMS
@@ -267,7 +268,7 @@ write-image: target /dev/loop1  whole disk loop1, removable=1, model=a loop devi
 + head -c 1048576 out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img > …/image-head
 + sudo -n sfdisk -d /dev/loop1 > …/target.table
 + sfdisk -d out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img > …/image.table
-write-image: dry run - nothing written, nothing read back; /dev/loop1 untouched
+write-image: dry run — nothing written, nothing read back; /dev/loop1 untouched
 ```
 
 `tests/write-image-test.sh` is **11/11** on the build host, no hardware, in 3 seconds:
@@ -331,8 +332,8 @@ What that does **not** prove and what nobody should read into it:
   is installed-and-off and the selftest hooks are untested.
 - **The known-good dtb fallback has nothing to fall back to:** `parts/boot.cmd` loads
   `uconsole-r01-good.dtb` when p3 carries no `r01-ML-OK.txt` marker, and this image ships neither. A
-  real boot therefore depends on the marker path, which is a boot-time fact this repo cannot assert
-  - it is listed here so the first flash does not discover it.
+  real boot therefore depends on the marker path, which is a boot-time fact this repo cannot
+  assert; it is listed here so the first flash does not discover it.
 
 ## What this repo owns
 
@@ -349,7 +350,7 @@ What that does **not** prove and what nobody should read into it:
 | `tests/run-tests.sh`, `tests/p3-stray-test.sh`, `tests/write-image-test.sh` | the failure-side tests |
 | `docs/write-and-recover.md` | writing on Linux, verifying, boot order (what is and is not established), boot failure steps |
 | `docs/flash.md`, `docs/recovery.md`, `docs/boot-chain.md` | not written: the flash/recovery procedure went into `docs/write-and-recover.md`; the four boot chain invariants are still unclaimed |
-| `--distro` switch | stub only: shaped for, not built |
+| `--distro` switch | not built: the builder makes Arch images only |
 
 ## What this repo must never contain (enforced by `lint`)
 
