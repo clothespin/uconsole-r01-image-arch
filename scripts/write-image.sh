@@ -304,7 +304,12 @@ run $SUDO blockdev --flushbufs "$target"
 # --- verify: re-read the target -------------------------------------------------------------------
 
 head_bytes=1048576
-run $SUDO dd if="$target" of="$WORK/target-head" bs=1M count=1 iflag=direct status=none
+# The read-backs do not use O_DIRECT.  `blockdev --flushbufs` (above, and again before the full
+# read) drops this host's cached copy of the device, so a plain read comes from the device.
+# O_DIRECT was the earlier way and is not portable: the dd of Ubuntu 26.04 (uutils) fails every
+# direct read of a loop device with "IO error: Invalid input" (GitHub's runner, 2026-11-28), which
+# made a correct write look like a failed one.  head(1) reads the same in every coreutils.
+run_sh "$SUDO head -c $head_bytes $(printf %q "$target") > $(printf %q "$WORK/target-head")"
 run_sh "head -c $head_bytes $(printf %q "$image") > $(printf %q "$WORK/image-head")"
 run_sh "$SUDO sfdisk -d $(printf %q "$target") > $(printf %q "$WORK/target.table")"
 run_sh "sfdisk -d $(printf %q "$image") > $(printf %q "$WORK/image.table")"
@@ -333,7 +338,7 @@ normalise_table() {
 status=0
 # A read-back that returns fewer bytes than were asked for is a failed read, not differing data,
 # and is reported as one, with the reader's own error.  Seen on GitHub's runner, 2026-11-28: every
-# `dd iflag=direct` of a loop device returned nothing, so both sides hashed to the empty string's
+# `dd iflag=direct` of a loop device returned nothing (uutils dd), so the read-back compared the image with the empty string's
 # digest while the partition table, read without O_DIRECT, was identical.
 head_got=$(stat -c %s "$WORK/target-head" 2>/dev/null || echo 0)
 if [ "$head_got" != "$head_bytes" ]; then
@@ -342,7 +347,7 @@ if [ "$head_got" != "$head_bytes" ]; then
 fi
 target_head=$(sha256sum "$WORK/target-head" | cut -d' ' -f1)
 image_head=$(sha256sum "$WORK/image-head" | cut -d' ' -f1)
-say "$prog: compared the first $head_bytes B of the target with the image (dd iflag=direct, so these bytes came from the device)"
+say "$prog: compared the first $head_bytes B of the target with the image (read after blockdev --flushbufs, so these bytes came from the device)"
 say "  image  first $head_bytes B  $image_head"
 say "  target first $head_bytes B  $target_head"
 if [ "$target_head" = "$image_head" ]; then
@@ -355,16 +360,17 @@ fi
 # The whole image, read back from the device.  The first MiB is not enough: on 2026-11-24 a 40 KiB
 # range 2 GB into p4 landed 64 KiB away from where it was written, with no I/O error logged on
 # either side, and the first-MiB check above passed.  Only a full read-back found it.
-say "$prog: reading back all $((img_bytes / 1048576)) MiB of the target (dd iflag=direct)"
+say "$prog: reading back all $((img_bytes / 1048576)) MiB of the target (after blockdev --flushbufs)"
+$SUDO blockdev --flushbufs "$target"
 image_sum=$(sha256sum < "$image" | cut -d' ' -f1)
-target_sum=$($SUDO dd if="$target" bs=4M iflag=direct,count_bytes count="$img_bytes" status=none 2>"$WORK/readback.err" \
+target_sum=$($SUDO head -c "$img_bytes" "$target" 2>"$WORK/readback.err" \
 	| tee >(wc -c > "$WORK/readback.bytes") | sha256sum | cut -d' ' -f1)
 wait
 read_got=$(cat "$WORK/readback.bytes" 2>/dev/null || echo 0)
 say "  image  $image_sum"
 say "  target $target_sum"
 if [ "$read_got" != "$img_bytes" ]; then
-	say "  -> READ FAILED: $read_got of $img_bytes bytes came back; dd said: $(head -c 300 "$WORK/readback.err" | tr '\n' ' ')"
+	say "  -> READ FAILED: $read_got of $img_bytes bytes came back; the read said: $(head -c 300 "$WORK/readback.err" | tr '\n' ' ')"
 	status=1
 elif [ "$target_sum" = "$image_sum" ]; then
 	say "  -> equal"

@@ -218,7 +218,7 @@ prints the value it judged:
   `/sys/block/<dev>/removable`;
 - **`--yes` was given** — `--dry-run` prints every command it would run and runs none.
 
-After writing it re-reads the target's first MiB with `iflag=direct` (the device, not the page cache)
+After writing it drops the host's cached copy of the target (`blockdev --flushbufs`), then re-reads the target's first MiB and, since 2026-11-24, the whole image (the device, not the page cache; `O_DIRECT` reads were used until 2026-11-28 and fail with the `dd` of Ubuntu 26.04)
 and its partition table with `sfdisk -d`, printing both sides of each comparison. Real output of the
 dry run against the testbed image, target a 5120 MiB loop device:
 

@@ -262,5 +262,9 @@ stops.
 - The writer clears the target's old partition-table and filesystem signatures before the
   write (`wipefs -a`, on each partition and on the disk). A reused card that held a GPT keeps the
   backup header in its last sector otherwise, far past the 4 GiB the image covers.
-- The read-back covers the whole image, not only its first MiB.
+- The read-back covers the whole image, not only its first MiB, and no longer uses `O_DIRECT`:
+  the host's cached copy of the target is dropped with `blockdev --flushbufs` and the target is
+  read plainly. The `dd` of Ubuntu 26.04 (uutils) fails direct reads of a loop device, which made
+  a correct write report a failed read-back on GitHub's runner. The transcripts above are from
+  before that change and still show `iflag=direct`.
 
