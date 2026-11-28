@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # mk-card — put a known-good image back on a card (the recovery path), then say what to do next.
 #
-#   scripts/mk-card.sh --target /dev/sdX --image PATH --yes [--dry-run] [--sums PATH] [--record-dir DIR]
+#   scripts/mk-card.sh --target /dev/sdX --image PATH --expect-serial S --yes [--dry-run] [--sums PATH] [--record-dir DIR]
 #
 # The recovery direction of this repo: something went wrong on the board, and the way back is a card
 # that is known to work. There is exactly one writer (scripts/write-image.sh) — every refusal there
@@ -32,10 +32,12 @@ refuse() { printf '%s: REFUSED %s: %s\n' "$prog" "$1" "$2" >&2; exit 3; }
 
 usage() {
 	cat >&2 <<'EOF'
-usage: mk-card.sh --target /dev/sdX [--image PATH] [--yes] [--dry-run] [--sums PATH] [--record-dir DIR]
+usage: mk-card.sh --target /dev/sdX [--image PATH] [--expect-serial S] [--yes] [--dry-run] [--sums PATH] [--record-dir DIR]
 
   --image PATH      the known-good .img (default: newest out/*.img that is not TESTBED-*)
   --target DEV      whole disk to write
+  --expect-serial S the target's own serial (udev ID_SERIAL_SHORT), passed to write-image.sh,
+                    which refuses a real write without it
   --yes             required for a real write
   --dry-run         print every command, run none
   --record-dir DIR  where to record the card (default: out/)
@@ -45,13 +47,14 @@ EOF
 image="" sums="" target="" record_dir="" pass_through=()
 while [ $# -gt 0 ]; do
 	case $1 in
-		--image|--sums|--target|--record-dir)
+		--image|--sums|--target|--record-dir|--expect-serial)
 			[ $# -ge 2 ] || { usage; die "$1 needs a value"; }
 			case $1 in
 				--image) image=$2 ;;
 				--sums) sums=$2 ;;
 				--target) target=$2 ;;
 				--record-dir) record_dir=$2; shift 2; continue ;;
+				--expect-serial) : ;;   # the writer checks it; mk-card only passes it on
 			esac
 			pass_through+=("$1" "$2")
 			shift 2

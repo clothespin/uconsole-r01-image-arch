@@ -31,6 +31,12 @@ no() { printf 'FAIL %-28s %s\n' "$1" "${2:-}"; fail=$((fail + 1)); }
 skip() { printf 'SKIP %-28s %s\n' "$1" "${2:-}"; skipped=$((skipped + 1)); }
 excerpt() { sed 's/^/       /' "$1" | tail -6; }
 
+# The identity write-image.sh gives a loop device over a regular file: the file, as "file:<path>".
+# Every real write below names it with --expect-serial, as a real card would be named by its serial.
+loopid() { printf 'file:%s' "$(realpath -e -- "$1")"; }
+
+# 5 GiB, sparse: the writer refuses a target under 4 GiB, so a smaller loop device would only ever
+# test that refusal.  Nothing is allocated until written, which here is a few MiB.
 mkloop() { # <file> <size> -> loop device on stdout, registered for cleanup
 	truncate -s "$2" "$1" || return 1
 	local l
@@ -81,14 +87,14 @@ expect_refuse not-a-block-device target-not-block \
 	"$repo/scripts/write-image.sh" --image "$img" --target "$WORK/notadisk" --yes
 
 # 3. a mounted device (loop over a file, mounted — nothing here is a real disk)
-mloop=$(mkloop "$WORK/mounted.img" 8M) || { no mounted-device "cannot create a loop device"; }
+mloop=$(mkloop "$WORK/mounted.img" 5G) || { no mounted-device "cannot create a loop device"; }
 if [ -n "${mloop:-}" ]; then
 	sudo -n mkfs.ext4 -q -F "/dev/${mloop##*/}" >/dev/null 2>&1
 	mounted=$WORK/mnt
 	sudo -n mkdir -p "$mounted"
 	if sudo -n mount "$mloop" "$mounted"; then
 		expect_refuse mounted-device target-mounted \
-			"$repo/scripts/write-image.sh" --image "$img" --target "$mloop" --yes
+			"$repo/scripts/write-image.sh" --image "$img" --target "$mloop" --expect-serial "$(loopid "$WORK/mounted.img")" --yes
 		sudo -n umount "$mounted"
 		rmdir "$mounted"
 		mounted=""
@@ -98,7 +104,7 @@ if [ -n "${mloop:-}" ]; then
 fi
 
 # 4. no --yes means no write, on a device that is otherwise perfectly acceptable
-nloop=$(mkloop "$WORK/noconfirm.img" 8M) || { no no-confirm "cannot create a loop device"; }
+nloop=$(mkloop "$WORK/noconfirm.img" 5G) || { no no-confirm "cannot create a loop device"; }
 if [ -n "${nloop:-}" ]; then
 	expect_refuse no-confirm no-confirm \
 		"$repo/scripts/write-image.sh" --image "$img" --target "$nloop"
@@ -118,8 +124,10 @@ case $root_src in
 		disk=$base
 	fi
 	if [ -b "/dev/$disk" ]; then
+		# with the disk's own serial, so that the refusal under test is the one that answers
+		hserial=$(udevadm info --query=property --name="/dev/$disk" 2>/dev/null | sed -n 's/^ID_SERIAL_SHORT=//p' | head -1)
 		expect_refuse host-disk-refused target-system-disk \
-			"$repo/scripts/write-image.sh" --image "$img" --target "/dev/$disk" --yes
+			"$repo/scripts/write-image.sh" --image "$img" --target "/dev/$disk" --expect-serial "${hserial:-none}" --yes
 	else
 		skip host-disk-refused "/dev/$disk is not a block device node here"
 	fi
@@ -130,12 +138,19 @@ esac
 
 # 6. --dry-run against the real testbed image: the plan is printed, nothing is written. The backing
 #    file of the 5 GiB loop stays empty on disk, which is the measurable claim.
+# The writer checks an image against the SHA256SUMS beside it, so the dry run needs a testbed image
+# that file still lists; test 8 needs any testbed image at all.
 testbed=$(ls "$repo"/out/TESTBED-*.img 2>/dev/null | head -1)
-if [ -n "$testbed" ]; then
+testbed_summed=""
+for t in "$repo"/out/TESTBED-*.img; do
+	[ -f "$t" ] || continue
+	grep -qF "  ${t##*/}" "$repo/out/SHA256SUMS" 2>/dev/null && testbed_summed=$t
+done
+if [ -n "$testbed_summed" ]; then
 	dloop=$(mkloop "$WORK/dryrun.img" 5G) || { no testbed-dry-run "cannot create a 5 GiB loop device"; }
 	if [ -n "${dloop:-}" ]; then
 		log=$WORK/testbed-dry-run.log
-		if "$repo/scripts/write-image.sh" --image "$testbed" --target "$dloop" --dry-run >"$log" 2>&1; then
+		if "$repo/scripts/write-image.sh" --image "$testbed_summed" --target "$dloop" --dry-run >"$log" 2>&1; then
 			used=$(du -k "$WORK/dryrun.img" | cut -f1)
 			if ! grep -qF '!! TESTBED IMAGE' "$log"; then
 				no testbed-dry-run "no TESTBED warning on stderr"
@@ -157,15 +172,15 @@ if [ -n "$testbed" ]; then
 		fi
 	fi
 else
-	skip testbed-dry-run "no out/TESTBED-*.img to plan a write of"
+	skip testbed-dry-run "no out/TESTBED-*.img that out/SHA256SUMS lists, to plan a write of"
 fi
 
 # 7. the write path: dd, flush, re-read the first MiB and the table, and say what it compared —
 #    then check the target against the image *independently* of the tool's own verdict.
-wloop=$(mkloop "$WORK/write.img" 8M) || { no writes-and-verifies "cannot create a loop device"; }
+wloop=$(mkloop "$WORK/write.img" 5G) || { no writes-and-verifies "cannot create a loop device"; }
 if [ -n "${wloop:-}" ]; then
 	log=$WORK/writes-and-verifies.log
-	if ! "$repo/scripts/write-image.sh" --image "$img" --target "$wloop" --yes >"$log" 2>&1; then
+	if ! "$repo/scripts/write-image.sh" --image "$img" --target "$wloop" --expect-serial "$(loopid "$WORK/write.img")" --yes >"$log" 2>&1; then
 		no writes-and-verifies "exit $?, expected 0"
 		excerpt "$log"
 	else
@@ -181,6 +196,32 @@ if [ -n "${wloop:-}" ]; then
 			no writes-and-verifies "independent read-back differs: image $want, target $got"
 		else
 			ok writes-and-verifies "first MiB $got off $wloop (independent of the tool), table identical"
+		fi
+	fi
+fi
+
+# 7b. a target that held a GPT, as a reused card does: after the write nothing of the GPT is left -
+#     not the primary header, not the backup in the last sector - and tools see the image's table.
+gloop=$(mkloop "$WORK/gpt.img" 5G) || { no gpt-signatures-cleared "cannot create a loop device"; }
+if [ -n "${gloop:-}" ]; then
+	printf 'label: gpt\nstart=2048, size=204800, type=L\n' | sudo -n sfdisk --quiet "$gloop" >/dev/null 2>&1
+	before=$(sudo -n blkid -p -o value -s PTTYPE "$gloop" 2>/dev/null)
+	log=$WORK/gpt-signatures-cleared.log
+	if [ "$before" != gpt ]; then
+		no gpt-signatures-cleared "could not give the loop device a GPT to begin with (PTTYPE '$before')"
+	elif ! "$repo/scripts/write-image.sh" --image "$img" --target "$gloop" --expect-serial "$(loopid "$WORK/gpt.img")" --yes >"$log" 2>&1; then
+		no gpt-signatures-cleared "exit $?, expected 0"
+		excerpt "$log"
+	else
+		after=$(sudo -n blkid -p -o value -s PTTYPE "$gloop" 2>/dev/null)
+		lastsec=$(( $(sudo -n blockdev --getsz "$gloop") - 1 ))
+		backup=$(sudo -n dd if="$gloop" bs=512 skip="$lastsec" count=1 status=none | grep -c -a 'EFI PART')
+		erased=$(grep -c '(gpt)' "$log")
+		if [ "$after" = dos ] && [ "$backup" = 0 ] && [ "$erased" -ge 2 ]; then
+			ok gpt-signatures-cleared "GPT before; after: table '$after', no GPT header in the last sector, $erased GPT signatures erased"
+		else
+			no gpt-signatures-cleared "after: table '$after', GPT header in the last sector: $backup, GPT signatures erased: $erased"
+			excerpt "$log"
 		fi
 	fi
 fi
@@ -206,10 +247,10 @@ fi
 # 9. mk-card's real write: the card is written (loop device, 8 MiB) and *recorded* — the record is
 #    the only part of the recovery path that has state beyond the write, so it is the part worth
 #    checking: image name, digest, device, host, and the checklist that follows.
-rloop=$(mkloop "$WORK/record.img" 8M) || { no mk-card-records-card "cannot create a loop device"; }
+rloop=$(mkloop "$WORK/record.img" 5G) || { no mk-card-records-card "cannot create a loop device"; }
 if [ -n "${rloop:-}" ]; then
 	log=$WORK/mk-card-records-card.log
-	if ! "$repo/scripts/mk-card.sh" --image "$img" --target "$rloop" --yes --record-dir "$WORK/rec" >"$log" 2>&1; then
+	if ! "$repo/scripts/mk-card.sh" --image "$img" --target "$rloop" --expect-serial "$(loopid "$WORK/record.img")" --yes --record-dir "$WORK/rec" >"$log" 2>&1; then
 		no mk-card-records-card "exit $?, expected 0"
 		excerpt "$log"
 	else

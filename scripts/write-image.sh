@@ -152,8 +152,19 @@ fi
 # tool had written to the *card* the day before, so checking labels was circular and the stick was
 # overwritten.  The serial is the one property the device reports that nothing here wrote, so it is
 # what decides.  Everything is printed before the write so a wrong target is visible, not inferred.
-dev_serial() { cat "/sys/block/$1/serial" 2>/dev/null || \
-	udevadm info --query=property --name="/dev/$1" 2>/dev/null | sed -n 's/^ID_SERIAL_SHORT=//p' | head -1; }
+# A loop device over a regular file has no serial of its own; its identity is that file, printed as
+# "file:<path>".  A loop device over a block device gets none, so a real write to it is refused: it
+# would write the disk underneath.
+dev_serial() {
+	case $1 in
+	loop[0-9]*)
+		local back; back=$(cat "/sys/block/$1/loop/backing_file" 2>/dev/null)
+		[ -n "$back" ] && [ -f "$back" ] && [ ! -b "$back" ] && printf 'file:%s\n' "$(realpath -e -- "$back")"
+		return 0 ;;
+	esac
+	cat "/sys/block/$1/serial" 2>/dev/null || \
+		udevadm info --query=property --name="/dev/$1" 2>/dev/null | sed -n 's/^ID_SERIAL_SHORT=//p' | head -1
+}
 dev_model() { sed 's/ *$//' "/sys/block/$1/device/model" 2>/dev/null; }
 dev_gib() { printf '%s' $(( $(cat "/sys/block/$1/size" 2>/dev/null || echo 0) / 2097152 )); }
 
@@ -271,6 +282,18 @@ run_sh() {
 	[ "$dry_run" = 1 ] && return 0
 	sh -c "$1"
 }
+
+# --- clear what the target held before --------------------------------------------------------
+# The image covers the target's first 4 GiB and nothing past them.  A card that held a GPT keeps the
+# backup GPT header in its last sector, and a filesystem that started past 4 GiB keeps its
+# superblock; a partition tool that finds either later (the opt-in grow step runs sfdisk on this
+# card) can take the stale table for the real one.  Seen on 2026-11-28: a reused 64 GB card carried
+# a GPT whose backup header sat at 59.6 GiB.  wipefs erases only the signatures it finds - a few
+# bytes each - and names every one it erased.
+for p in /sys/class/block/"$tname"/"$tname"*; do
+	[ -e "$p/partition" ] && run $SUDO wipefs -a "/dev/${p##*/}"
+done
+run $SUDO wipefs -a "$target"
 
 # --- write ---------------------------------------------------------------------------------------
 
