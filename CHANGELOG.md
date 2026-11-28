@@ -5,6 +5,17 @@ section names the kernel package (E2) and rootfs tarball (E3) it was built from,
 
 ## Unreleased
 
+### Reproducible: the same commits give the same image (2026-11-28)
+
+The image is built from staged trees with `mke2fs -d` and `mkfs.fat --invariant`, with pinned
+filesystem identifiers and every timestamp from the commit, in the container `parts/build-env`
+pins (`scripts/make-image-in-container.sh`). The pipeline on GitHub's runner and a build on the
+build host, from the same commits at the same time, gave identical bytes at every step: kernel
+package `eb1a6847…`, root filesystem tar `5e51a539…`, image `334e28a9…`.
+
+E2 now pins `eb1a6847…`, CI's reproducible build of the kernel: the same files as `96e061f5…`
+(below) except 52 bytes of `vmlinuz`, the build time and the build ID hashed over it.
+
 ### The kernel is CI's build (2026-11-28)
 
 E2 now pins `linux-uconsole-r01 7.3.5.r01.4-2` as `uconsole-r01-kernel-arch`'s CI built it (commit

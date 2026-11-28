@@ -23,12 +23,14 @@ INPUT_KERNEL_PKGREL=2
 # vendor/rootfs-extras.MANIFEST.  The QMI client and the CLAT (libqmi, tayga, clatd, perl deps)
 # left with the modem's move to RNDIS firmware: usb0 carries IPv4 by itself.
 INPUT_EXTRAS_SHA256=cbbf7ad380165c25694822d777c7207e0faa1cacdf01b13067c08ca41b642303
-# The package pinned is the one uconsole-r01-kernel-arch's CI built on 2026-11-28 (commit b9a9727,
-# Arch's riscv64-linux-gnu-gcc 16.2.1), which passed the lab's acceptance on the board that day;
-# before it, a build-host package compiled by the vendor's GCC 8.1 (574b1717...).  A pipeline that
+# The package pinned is CI's reproducible build of uconsole-r01-kernel-arch 64c2618 (2026-11-28,
+# Arch's riscv64-linux-gnu-gcc 16.2.1): five builds on three machines gave it.  It differs from
+# 96e061f5..., the CI build that passed the lab's acceptance on the board that day, only in the
+# build time it carries (52 bytes of vmlinuz); before that, a build-host package compiled by the
+# vendor's GCC 8.1 (574b1717...).  A pipeline that
 # has just built the package itself names its hash in UC_R01_KERNEL_PKG_SHA256; the build manifest
 # records whichever hash was used.
-INPUT_KERNEL_PKG_SHA256=${UC_R01_KERNEL_PKG_SHA256:-96e061f5a32a300a0bb5fe3db27d9e04b7b731da6579cc36d351b626d727c9e0}
+INPUT_KERNEL_PKG_SHA256=${UC_R01_KERNEL_PKG_SHA256:-eb1a68473c39925b49efcf2b4058a7cfbcbf29a72494af6415737b13aeb27e26}
 
 # E3 — the board files (uconsole-r01-board: udev rules, units, helpers, firmware). What is pinned
 # is its shipped-file manifest: files.sha256 is what `apply-overlay.sh` verifies before writing,

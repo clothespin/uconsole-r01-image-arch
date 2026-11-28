@@ -64,6 +64,31 @@ Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--bootloader` /
 `--dtb-variant board|bt`, `--scratch`). Heavy scratch goes to `$HOME/projects/.scratch/r4a`, never
 `/tmp`; a failed build keeps its work directory and prints where.
 
+## Reproducible: the same inputs give the same image
+
+```
+scripts/make-image-in-container.sh [make-image.sh options]   # the build in the pinned container
+```
+
+Since 2026-11-28 `make-image.sh` fills p3 and p4 as staging directories and builds each with
+`mke2fs -d` (in userspace: no loop device, no mount), with the filesystem UUIDs and hash seeds
+pinned in `parts/layout.sh`, p2 with `mkfs.fat --invariant`, and every timestamp from
+`SOURCE_DATE_EPOCH` - unless set, the time of the last commit that changed `scripts/ parts/
+firmware/ vendor/`. `make-image-in-container.sh` runs it in the image and on the day of the Arch
+Linux Archive that `parts/build-env` pins (the same pins as the kernel's), so `mke2fs`, `mkfs.fat`,
+`mkimage`, `dtc` and the defaults they read do not depend on the machine. Measured: two host
+builds, two container builds, and a host build against a container build from the same inputs,
+each pair identical; that image passed `verify-image.sh` (45/0) and the QEMU boot. And across
+machines: the pipeline on GitHub's runner and a build on the build host, from the same commits at
+the same time, gave the same kernel package (`eb1a6847…`), the same root filesystem tar
+(`5e51a539…`) and the same image (`334e28a9…`, `--no-bootloader`).
+
+One thing in the image is made different on purpose: `/var/log/journal` ships without its two
+ACLs. `mke2fs` stores an entry's extended attributes in the order the staging filesystem lists
+them, so an entry with two is not reproducible; systemd-tmpfiles sets both at every boot, and the
+QEMU test's `journal-acls-at-boot` row checks they are back. Any other entry with more than one
+attribute stops the build.
+
 ## The image
 
 Partition table from `parts/layout.sh` (DS3 §1, the stock ClockworkPi geometry the vendor u-boot is
