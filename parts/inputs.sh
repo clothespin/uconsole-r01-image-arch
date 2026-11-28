@@ -18,12 +18,13 @@
 INPUT_KERNEL_VERSION=7.3.5-r01.5
 INPUT_KERNEL_PKGVER=7.3.5.r01.5
 INPUT_KERNEL_PKGREL=1
-# The package pinned is the reproducible build of uconsole-r01-kernel-arch 57964de (2026-11-28,
-# Arch's riscv64-linux-gnu-gcc 16.2.1).  It differs from r01.4-2 (eb1a6847..., pinned before it) in
-# one device-tree comment and in the licence texts it installs; a CI build of r01.4-2 passed the
-# lab's acceptance on the board.  A pipeline that has just built the package itself names its hash
+# The package pinned is the reproducible build of uconsole-r01-kernel-arch f7a2b4e (2026-11-28,
+# Arch's riscv64-linux-gnu-gcc 16.2.1; CI and the build host gave the same bytes).  Its kernel is
+# 57964de's (6354dc5d..., carried through acceptance on the board by a CI-built image, 38/0); only
+# the build date differs.  r01.5 differs from r01.4-2 in one device-tree comment and the licence
+# texts it installs.  A pipeline that has just built the package itself names its hash
 # in UC_R01_KERNEL_PKG_SHA256; the build manifest records whichever hash was used.
-INPUT_KERNEL_PKG_SHA256=${UC_R01_KERNEL_PKG_SHA256:-6354dc5df7c0b5bd6e2ba03d8803b6e42a7c4be2946c02725bd2b2b730d0fead}
+INPUT_KERNEL_PKG_SHA256=${UC_R01_KERNEL_PKG_SHA256:-7665c5985649eba22f84180627c291b173dbaecac9bbca1e6ab44d14d5832204}
 
 # E3 — the board files (uconsole-r01-board: udev rules, units, helpers, firmware). What is pinned
 # is its shipped-file manifest: files.sha256 is what `apply-overlay.sh` verifies before writing,
