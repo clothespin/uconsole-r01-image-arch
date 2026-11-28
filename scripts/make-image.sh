@@ -75,7 +75,7 @@ options:
   --dtb-variant board|bt  which device tree from the kernel package (default: board)
   --size-mb N           image size in MiB (default: $IMAGE_SIZE_MB)
   --out DIR             where the .img, SHA256SUMS and build manifest go (default: <repo>/out)
-  --scratch DIR         working space (default: \${XDG_CACHE_HOME:-\$HOME/.cache}/uconsole-r01-image — never /tmp)
+  --scratch DIR         working space (default: \${XDG_CACHE_HOME:-\$HOME/.cache}/uconsole-r01-image-arch — never /tmp)
   --check-inputs        resolve and verify the inputs, print the table, build nothing
   -h, --help
 EOF
@@ -91,7 +91,7 @@ built_utc=""
 dtb_variant=board
 size_mb=$IMAGE_SIZE_MB
 out=$repo/out
-scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image-arch}
 check_inputs_only=0
 
 while [ $# -gt 0 ]; do
@@ -586,7 +586,7 @@ if [ -n "$testbed_base" ]; then
 	$SUDO tee "$WORK/mnt/p4/TESTBED-IMAGE" >/dev/null <<EOF
 TESTBED IMAGE — NOT A RELEASE. DO NOT PUBLISH, REDISTRIBUTE OR SHIP THIS FILE.
 
-built        $built_utc (uconsole-r01-image scripts/make-image.sh --testbed-base)
+built        $built_utc (uconsole-r01-image-arch scripts/make-image.sh --testbed-base)
 base tree    $testbed_base
 kernel       $kernel_ver (E2, pinned)
 

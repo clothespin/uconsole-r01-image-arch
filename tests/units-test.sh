@@ -14,7 +14,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=../parts/units.sh
 . "$repo/parts/units.sh"
 
-scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image-arch}
 mkdir -p "$scratch"
 WORK=$(mktemp -d "$scratch/units-XXXX")
 trap 'rm -rf "$WORK"' EXIT

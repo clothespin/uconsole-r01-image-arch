@@ -1,4 +1,4 @@
-# Changelog - uconsole-r01-image
+# Changelog - uconsole-r01-image-arch
 
 Format: one section per git tag, newest first. The tag is the release (`v7.3.5-r01.2`); the
 section names the kernel package (E2) and rootfs tarball (E3) it was built from, by sha256.

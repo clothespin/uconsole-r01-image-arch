@@ -19,14 +19,14 @@ die() { echo "make-image-in-container: $*" >&2; exit 1; }
 # shellcheck source=../parts/build-env
 . "$repo/parts/build-env"
 root=$(cd "${UC_R01_PROJECTS:-$HOME/projects}" && pwd) || die "no projects directory"
-case $repo in "$root"/*) ;; *) die "the image repository ($repo) must be under the projects directory ($root)" ;; esac
+case $repo in "$root"/*) ;; *) die "the Arch image repository ($repo) must be under the projects directory ($root)" ;; esac
 command -v docker >/dev/null || die "needs docker"
 
 if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
 	SOURCE_DATE_EPOCH=$(git -C "$repo" log -1 --format=%ct -- scripts parts firmware vendor 2>/dev/null || true)
 	[ -n "$SOURCE_DATE_EPOCH" ] || die "no history in $repo to take SOURCE_DATE_EPOCH from (a shallow clone?): set it"
 fi
-scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image-arch}
 mkdir -p "$scratch" "$repo/.cache/pacman-pkg"
 
 # Mount what lies outside the projects directory: existing absolute paths among the arguments, the

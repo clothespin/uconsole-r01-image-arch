@@ -23,7 +23,7 @@ set -uo pipefail
 # ID_SERIAL_SHORT, and check it against what the caller expected.
 LIBDIR="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$LIBDIR/lib/target-identity.sh" ]; then . "$LIBDIR/lib/target-identity.sh"
-else . "$LIBDIR/../../uconsole-r01-image/scripts/lib/target-identity.sh"; fi
+else . "$LIBDIR/../../uconsole-r01-image-arch/scripts/lib/target-identity.sh"; fi
 prog=mk-card
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 

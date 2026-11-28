@@ -14,7 +14,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 . "$repo/parts/inputs.sh"
 
 kv=$INPUT_KERNEL_VERSION
-scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image-arch}
 mkdir -p "$scratch"
 WORK=$(mktemp -d "$scratch/p3-stray-XXXX")
 trap 'rm -rf "$WORK"' EXIT

@@ -1,8 +1,10 @@
-# uconsole-r01-image
+# uconsole-r01-image-arch
 
-The uConsole R-01 image: partition table, `boot.scr` and how to generate it, `make image`, the card
-writer and verifier, and the instructions for flashing a card and for recovery. This is the
-repo where a user can brick their card and the only repo that ships an `.img` file.
+The Arch Linux image for the uConsole R-01: partition table, `boot.scr` and how to generate it,
+`make image`, the card writer and verifier, and the instructions for flashing a card and for
+recovery. This is the repo where a user can brick their card, and the one that builds the Arch
+`.img`. Arch is the first image; images of other distributions get repositories of their own,
+named the same way. (Until 2026-11-28 this repository was `uconsole-r01-image`.)
 
 **Download:** The image this repository builds is published every night, from every repository's
 main branch, as the newest release of `uconsole-r01-rootfs-arch`:
@@ -68,7 +70,7 @@ scripts/mk-card.sh --target /dev/sdb --image <known-good img> --expect-serial <i
 Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--bootloader` /
 `--no-bootloader`,
 `--dtb-variant board|bt`, `--scratch`). Heavy scratch goes to
-`${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image`, never `/tmp`; a failed build leaves its work
+`${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image-arch`, never `/tmp`; a failed build leaves its work
 directory and prints where.
 
 ## Reproducible: the same inputs give the same image

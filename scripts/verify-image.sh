@@ -79,7 +79,7 @@ overlay_repo=$(input_default_overlay_repo)
 bootloader_mode=embed
 dtb_variant=board
 img=""
-scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image-arch}
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--image) img=${2:?--image needs a path}; shift 2 ;;
