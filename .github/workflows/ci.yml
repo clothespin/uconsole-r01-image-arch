@@ -4,7 +4,9 @@ name: ci
 # that build an image need the kernel package, the root filesystem and the board files, which are
 # in other repositories - private for now, so not readable from here without a deploy key - and stay
 # disabled with `if: ${{ false }}`: a job with no body must not report green, because a green run
-# means the job's stated assertion and nothing more (§5.1 rule 2, §5.6).
+# means the job's stated assertion and nothing more (§5.1 rule 2, §5.6).  The end-to-end run - kernel,
+# root filesystem, image, verify, a boot in QEMU - is .github/workflows/pipeline.yml, started by
+# hand while the repositories are private.
 
 on:
   pull_request:
