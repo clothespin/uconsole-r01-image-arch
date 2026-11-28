@@ -290,11 +290,18 @@ What that does **not** prove, and what nobody should read into it:
 
 - **Never flashed, never booted.** `boot.scr`'s own syntax, its payload checks, the vendor u-boot's
   distro-boot path, grow-rootfs on first boot and the panel are unproven here.
-- **CI runs the checks, not the build.** Since 2026-11-28 the repository is on GitHub (private):
-  `lint` and `tests` (units, the p3 rule, the card writer on loop devices) run green on every push.
-  `e2e`, `assert-layout`, `qemu-boot` and `write-verify` are still `if: ${{ false }}`: building an
-  image needs the kernel package, the root filesystem and the board files from the other
-  repositories, which are private and not readable from here yet.
+- **CI builds and boots an image, but not a card image.** Since 2026-11-28 the repository is on
+  GitHub (private): `lint` and `tests` (units, the p3 rule, the card writer on loop devices) run
+  green on every push, and `pipeline.yml`, started by hand, builds the whole chain from the
+  repositories' `main` - the kernel package, the Arch root filesystem, the image - then runs
+  `verify-image.sh` and boots the image in QEMU, reading the other repositories with read-only
+  deploy keys. Its first green run, 2026-11-28, took 44 minutes: verify 44 PASS, 0 FAIL; in QEMU a
+  login prompt at 44 s, a new password demanded, `running` with no failed unit. It builds with
+  `--no-bootloader`, because the vendor boot region is not in a repository yet, so its image does
+  not boot a board and is not kept; the run keeps its records. A card built here from CI's kernel
+  package, with the boot region, passed the lab's acceptance on the board the same day. The
+  placeholder jobs in `ci.yml` (`e2e`, `assert-layout`, `qemu-boot`, `write-verify`) stay
+  `if: ${{ false }}`.
 - **No base rootfs**, therefore no userspace: two rows SKIP rather than guess, and the image cannot
   reach a login prompt yet.
 - `/usr/bin/uconsole-selftest` ships from the overlay but is not built by its repo yet, so the unit
