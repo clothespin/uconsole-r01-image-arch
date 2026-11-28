@@ -41,8 +41,18 @@ jobs:
         # them, 2026-11-28), plus the firmware QEMU's virt machine starts from.
         run: |
           sudo apt-get update -qq
+          # Ubuntu 26.04's qemu-system-misc has no qemu-system-riscv64 (seen 2026-11-28): newer
+          # Debian packaging gives RISC-V a package of its own.  Take that one where it exists.
+          qemu_pkg=qemu-system-misc
+          if apt-cache show qemu-system-riscv >/dev/null 2>&1; then qemu_pkg=qemu-system-riscv; fi
+          echo "QEMU package: $qemu_pkg"
           sudo apt-get install -y -qq u-boot-tools dosfstools e2fsprogs device-tree-compiler zstd \
-            fdisk parted qemu-system-misc opensbi python3-pexpect libcap2-bin >/dev/null
+            fdisk parted "$qemu_pkg" opensbi python3-pexpect libcap2-bin >/dev/null
+          command -v qemu-system-riscv64 >/dev/null || {
+            echo "::error::no qemu-system-riscv64 after installing $qemu_pkg; the QEMU packages there are:"
+            apt-cache search --names-only '^qemu-system' | sort
+            exit 1
+          }
           for c in mkimage mkfs.vfat mkfs.ext4 sfdisk partprobe losetup udevadm dtc zstd xz tar \
                    qemu-system-riscv64 getcap python3; do
             command -v "$c" >/dev/null || { echo "::error::$c is missing"; exit 1; }
