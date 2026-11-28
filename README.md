@@ -2,31 +2,35 @@
 
 The uConsole R-01 image: the partition table, `boot.scr` and its generation, `make image`, the card
 writer and verifier, and the flash/recovery instructions. This is the repo where a user can brick a
-card, and the only one that ships a `.img`. Created in WBS **R0** (`16-publish-wbs.md`) from the repo
-topology design **`design-repos.md` §4.4** — that design is the source of every rule below.
+card, and the only one that ships a `.img`.
 
-**R4a state: the builder exists and an image was built and verified on the build host.**
-`scripts/make-image.sh` turns three hash-pinned inputs — plus the console payload, which none of the
-three carries — into a 4096 MiB sparse `.img` (159 MiB on
-disk); `scripts/verify-image.sh` re-reads that file and prints one PASS/FAIL/SKIP row per contract
-clause; `tests/run-tests.sh` proves the failure side — a missing or substituted input stops the
-build with exit 3 and writes nothing. **Nothing here has been flashed or booted, and no CI job has
-run** (§5.6: a green run means the assertion, never "it works").
+**Download:** the image this repository builds is published every night, from every repository's
+main, as the newest release of `uconsole-r01-rootfs-arch`:
+https://github.com/clothespin/uconsole-r01-rootfs-arch/releases/latest (`uconsole-r01-arch.img.xz`
+and `SHA256SUMS`). The install guide is in `uconsole-r01-docs` (`content/user/install.md`).
 
-**R4c state: the write side exists and refuses more than it writes.** `scripts/write-image.sh`
-writes an image to a removable disk only after the digest matches a `SHA256SUMS` beside it and the
-target is a whole, unmounted, non-system, removable disk; `scripts/mk-card.sh` is the recovery
-direction; `docs/write-and-recover.md` is the operator's procedure; `tests/write-image-test.sh`
-proves each refusal on a loop device (11/11). Still never a real card: every write quoted in this
-repo went to a loop device. `scripts/qemu-boot.sh` and `ci/*.sh` remain unbuilt.
+**The builder.** `scripts/make-image.sh` turns three hash-pinned inputs — plus the console payload,
+which none of the three carries — into a 4096 MiB sparse `.img`; `scripts/verify-image.sh` re-reads
+that file and prints one PASS/FAIL/SKIP row per contract clause; `tests/run-tests.sh` proves the
+failure side — a missing or substituted input stops the build with exit 3 and writes nothing.
+Images it built from a provisioned root filesystem booted on the lab board on 2026-11-28 and passed
+the lab's acceptance (below); every nightly image is verified and booted in QEMU
+(`tests/qemu-boot.py`). A green run means its assertion, never "it works".
+
+**The write side refuses more than it writes.** `scripts/write-image.sh` writes an image to a
+removable disk only after the digest matches a `SHA256SUMS` beside it and the target is a whole,
+unmounted, non-system, removable disk; `scripts/mk-card.sh` is the recovery direction;
+`docs/write-and-recover.md` is the operator's procedure; `tests/write-image-test.sh` proves each
+refusal on a loop device (11/11). It wrote the card that passed the lab's acceptance on
+2026-11-28.
 
 ## What the build consumes — three inputs, each by sha256 (`parts/inputs.sh`)
 
-| edge | input | pin (this build) |
+| label | input | pin (this build) |
 |---|---|---|
-| E2 | `linux-uconsole-r01-7.3.5.r01.4-2-riscv64.pkg.tar.zst`, CI's reproducible build | `eb1a68473c39925b49efcf2b4058a7cfbcbf29a72494af6415737b13aeb27e26` |
-| E3 | `uconsole-r01-board`'s `files.sha256` (96 entries) | `20a087ba014c5da67ecf20cbe348ee37d0411a47ffb5805d2dd2d1a5cb765370` |
-| D15 | the vendor boot region, `vendor/boot-region.bin.xz` in this repository | raw `2eb83d92e9fe14654dca7ae0ac3dd1d90a90c0d391ccf60e5b1ef877a100f44e` (33546240 B) |
+| E2 | `linux-uconsole-r01-7.3.5.r01.5-1-riscv64.pkg.tar.zst`, the reproducible build of `uconsole-r01-kernel-arch` 57964de | `6354dc5df7c0b5bd6e2ba03d8803b6e42a7c4be2946c02725bd2b2b730d0fead` |
+| E3 | `uconsole-r01-board`'s `files.sha256` (99 entries) | `357420c6b2ea7a3418e8254e9d3dc097e5ed4f4200acc68f52c069f753439ab4` |
+| — | the vendor boot region, `vendor/boot-region.bin.xz` in this repository | raw `2eb83d92e9fe14654dca7ae0ac3dd1d90a90c0d391ccf60e5b1ef877a100f44e` (33546240 B) |
 
 Two honest notes on that table:
 
@@ -34,10 +38,10 @@ Two honest notes on that table:
   The overlay is the board files of `uconsole-r01-board`, pinned by the hash of its manifest.
   `--rootfs` takes the tarball `uconsole-r01-rootfs-arch` builds (first one: 2026-11-28); that is
   the release path. Without it `p4` is *kernel package + overlay and nothing else*. The builder pins the overlay repo's `files.sha256` by hash
-  and re-verifies all 96 entries inside the image, so the pin is as strong as a tarball pin — but a
+  and re-verifies all 99 entries inside the image, so the pin is as strong as a tarball pin — but a
   userland-less p4 cannot boot to a shell, and this README must not pretend otherwise.
 - **The boot region is embedded by default**, from `vendor/boot-region.bin.xz`, committed here since
-  2026-11-28 (publish plan D15, D22): the vendor boot chain, byte for byte as ClockworkPi's stock
+  2026-11-28: the vendor boot chain, byte for byte as ClockworkPi's stock
   image has it. `NOTICE.md` records what it is and that no licence over it is claimed; `TAKEDOWN.md`
   is how it goes if a rights holder asks. `--bootloader FILE` takes a region extracted from a
   ClockworkPi image with `scripts/extract_bootloader.sh` instead; `--no-bootloader` writes the
@@ -62,7 +66,7 @@ scripts/mk-card.sh --target /dev/sdb --image <known-good img> --expect-serial <i
 
 Options mirror each other (`--kernel-pkg`, `--overlay-repo`, `--bootloader` /
 `--no-bootloader`,
-`--dtb-variant board|bt`, `--scratch`). Heavy scratch goes to `$HOME/projects/.scratch/r4a`, never
+`--dtb-variant board|bt`, `--scratch`). Heavy scratch goes to `${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image`, never
 `/tmp`; a failed build keeps its work directory and prints where.
 
 ## Reproducible: the same inputs give the same image
@@ -92,7 +96,7 @@ attribute stops the build.
 
 ## The image
 
-Partition table from `parts/layout.sh` (DS3 §1, the stock ClockworkPi geometry the vendor u-boot is
+Partition table from `parts/layout.sh` (the stock ClockworkPi geometry the vendor u-boot is
 built around), disk id `0x52303141`, sector 1 empty so bytes 0–8191 stay the loader's:
 
 | slot | start | sectors | type | notes |
@@ -101,7 +105,7 @@ built around), disk id `0x52303141`, sector 1 empty so bytes 0–8191 stay the l
 | 3 | 319488 | 1001472 | `83`, bootable | `boot.scr`, `vmlinuz-<ver>`, `uconsole-r01.dtb` |
 | 4 | 1320960 | 7065600 | `83` | the kernel package's `/usr/lib/modules/<ver>` tree, the overlay, the units |
 
-Boot-script rules (DS3 §3, all asserted by `verify-image.sh`):
+Boot-script rules (all asserted by `verify-image.sh`):
 
 - **Device tree:** the board variant `sun20i-d1-clockworkpi-uconsole.dtb` from the kernel package by
   default; `--dtb-variant bt` selects the `-bt` tree (the BT-equipped board revision) and is
@@ -112,7 +116,7 @@ Boot-script rules (DS3 §3, all asserted by `verify-image.sh`):
 - **No `extlinux.conf`, no `uEnv.txt`, no `grub.cfg`, no `.dtb` soup on p3:** `parts/layout.sh`'s
   `layout_p3_unexpected()` is the rule, and `tests/p3-stray-test.sh` proves it names a stray.
 
-First-boot state (DS3 §4, D20): `uconsole-grow-rootfs.service` enabled in `sysinit.target.wants`
+First-boot state: `uconsole-grow-rootfs.service` enabled in `sysinit.target.wants`
 (it must run before the switch-root), `uconsole-firstboot.service` in `multi-user.target.wants`,
 `ssh-host-keys.service` in both `multi-user.target.wants` and `sshd.service.requires`; the twelve
 4G/GNSS/battery/selftest units
@@ -168,7 +172,7 @@ It also refuses to start on a tree that is not an Arch rootfs (exit 3, before a 
 and an executable `usr/bin/pacman`. A vendor image's rootfs is Ubuntu, and laying one in would produce
 an image that is not this project's work at all. `tests/run-tests.sh` holds that refusal as a case.
 
-Built twice, on the build host, from the captured card rootfs in the lab tree — the artefact is
+Built twice, on the build host, from the card rootfs captured in the lab — the artefact is
 git-ignored (`*.img`) and its sha256 is recorded here so a later build can be told apart from an
 earlier one. The first build is kept in `out/prev-20261122-2328/`; the current one:
 
@@ -177,7 +181,7 @@ earlier one. The first build is kept in `out/prev-20261122-2328/`; the current o
 | artefact | `out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img` |
 | size | 4294967296 B logical (4096 MiB sparse, 2.2 GiB on disk) |
 | sha256 | `34a28a3570899d8c2742922cf4c89056e108514a8af4b889f17dfa447c1c3673` |
-| base tree | `uconsole-r01-arch/export/` (the captured card rootfs, ~2.0 GiB, 54146 entries, 207
+| base tree | the captured card rootfs (~2.0 GiB, 54146 entries, 207
   pacman packages — kmscon and the CommitMono font were added to it, below) |
 | marker | `/TESTBED-IMAGE`, built `2026-11-23T08:33:52Z` |
 | verifier | 33 rows PASS, 2 FAIL, **0 SKIP** — the SKIPs the release path cannot answer (`etc-shadow`,
@@ -186,7 +190,7 @@ earlier one. The first build is kept in `out/prev-20261122-2328/`; the current o
   p4 that image carried had no `usr/bin/kmscon` and no Powerline font, the defect the console step below fixed) |
 
 The two FAILs are the point, not a defect to hide: `etc-shadow` finds root's field is a 73-char
-password hash rather than the `!`/`*` DS3 §7 requires, and `secrets` names `/root/.ssh`, the two
+password hash rather than the `!`/`*` the image contract requires, and `secrets` names `/root/.ssh`, the two
 `iwd` profiles and the `cpi` user. A design with those in it cannot be released, which is exactly why
 this mode's output never leaves the lab. Nothing here has been flashed or booted: a testbed image
 proves the chain up to the flash, and the board is the only place the rest gets proved.
@@ -201,7 +205,7 @@ the tree was brought forward once, in the tree itself, with `pacman` from the mi
 nothing already installed gets upgraded.
 
 ```sh
-EXP=~/projects/uconsole-r01-arch/export      # export/ is git-ignored: the change is in the tree, not in git
+EXP=<the captured tree>                        # a root filesystem copied off a lab card; not in git
 cp /etc/resolv.conf "$EXP/etc/resolv.conf"    # the tree's is the stub-resolv.conf symlink, dangling here
 mkdir -p ~/projects/.scratch/pacman-pkg
 sudo mount --bind ~/projects/.scratch/pacman-pkg "$EXP/var/cache/pacman/pkg"   # must be a mount point
@@ -219,8 +223,8 @@ MiB of packages in `~/.scratch/pacman-pkg/` for a re-run.
 The transaction installed eight packages (199 -> 207) from `$HOME/projects/.scratch/pacman-pkg/`:
 kmscon 10.1.0-1, kmscon-terminfo 10.1.0-1, libdrm 2.4.134-1, libpciaccess 0.19-1, libtsm 4.8.0-1,
 libxkbcommon 1.13.2-1, xkeyboard-config 2.49-1, otf-commit-mono-nerd 3.5.1-2. The package archives
-that pin them (`sha256` of the two named on the command line, from the same mirror the arch repo's
-`scripts/provision.sh` installs them by name):
+that pin them (`sha256` of the two named on the command line, from the same mirror the lab's
+provisioning script installs them from by name):
 `kmscon-10.1.0-1-riscv64.pkg.tar.zst`
 `986574ee4c39052b4aa1d610f16b929b4322d95aafda4cec4a6f568269e9c98d` and
 `otf-commit-mono-nerd-3.5.1-2-any.pkg.tar.zst`
@@ -232,7 +236,7 @@ Undo: `pacman -R kmscon otf-commit-mono-nerd` inside the same chroot, then resto
 `etc/resolv.conf` as the `../run/systemd/resolve/stub-resolv.conf` symlink and unmount. What the run
 leaves behind besides the packages: `var/lib/pacman/local` and `var/log/pacman.log` entries.
 
-## Writing a card, and recovering one (R4c)
+## Writing a card, and recovering one
 
 `scripts/write-image.sh` is the only writer. It decides three things before `dd`, and every refusal
 prints the value it judged:
@@ -274,20 +278,20 @@ the device).
 `scripts/mk-card.sh` is the recovery direction: it refuses a `TESTBED-…` image (lab credentials,
 never proven to boot), delegates the write to `write-image.sh` so there is one set of refusals,
 records the card in `out/card-<UTC>.txt` (`--record-dir` to put it elsewhere), and prints the recovery
-checklist with the lab file behind each step. The procedure itself is
+checklist. The procedure itself is
 `docs/write-and-recover.md`.
 
 What this section does **not** claim:
 
 - **No real card was written, and no board booted.** Every write above went to a loop device.
-- **macOS is not documented.** No macOS host here, no macOS line in the lab tree, and the tool's
-  checks read `/sys` and `/proc`; `docs/write-and-recover.md` §4 says so instead of inventing a `dd`
-  recipe nobody has run.
-- **No boot-order claim.** "SD before eMMC" is not in the lab tree (0 grep hits); what *is* there is
-  that the BootROM boots from the card (`uconsole-r01-arch/docs/design-image.md:85-86`) and that the
-  root filesystem is `/dev/mmcblk0p4` on it (`uconsole-r01-arch/docs/00-status.md:12`).
-- **No stall watchdog.** The lab's `14cd:1212` reader stalls for minutes mid-transfer; the lab's
-  `uconsole-r01-arch/scripts/flash.sh:5-14` watches and retries, and is the right script for it.
+- **macOS is not documented.** No macOS host here, no macOS procedure in the lab's records, and the
+  tool's checks read `/sys` and `/proc`; `docs/write-and-recover.md` §4 says so instead of inventing
+  a `dd` recipe nobody has run.
+- **No boot-order claim.** "SD before eMMC" is not in the lab's records (0 grep hits); what they do
+  establish is that the BootROM boots from the card and that the root filesystem is
+  `/dev/mmcblk0p4` on it.
+- **No stall watchdog.** The lab's `14cd:1212` reader stalls for minutes mid-transfer; the lab's own
+  flashing script watches and retries, and is the right script for it.
 
 ## What this run proves — and what it does not
 
@@ -325,53 +329,53 @@ What that does **not** prove, and what nobody should read into it:
   placeholder jobs in `ci.yml` (`e2e`, `assert-layout`, `qemu-boot`, `write-verify`) stay
   `if: ${{ false }}`.
 - `/usr/bin/uconsole-selftest` ships from the overlay but is not built by its repo yet, so the unit
-  is installed-and-off and DS3 §5's hooks are untested.
+  is installed-and-off and the selftest hooks are untested.
 - **The known-good dtb fallback has nothing to fall back to:** `parts/boot.cmd` loads
   `uconsole-r01-good.dtb` when p3 carries no `r01-ML-OK.txt` marker, and this image ships neither.
   A real boot therefore depends on the marker path, which is a boot-time fact this repo cannot
   assert — it is listed here so the first flash does not discover it.
 
-## What this repo owns (§2.4)
+## What this repo owns
 
 | path | what it is |
 |---|---|
 | `parts/layout.sh` | the partition table, the boot-region offset and the p3 name rule — the single place the sizes live; `verify-image.sh` and `tests/` read it, not a copy |
 | `parts/inputs.sh` | the three inputs and their sha256 pins; `--check-inputs` prints it |
 | `parts/boot.cmd`, `parts/boot.scr.in`, `parts/cmdline` | the u-boot script, its `mkimage` template, the one cmdline |
-| `parts/units.sh` | which units the image enables, and which must stay off (D20) |
+| `parts/units.sh` | which units the image enables, and which must stay off (4G stays off by default) |
 | `scripts/make-image.sh` | `make image`: verify inputs → boot.scr → dtb → table → region → filesystems → p3/p4 → manifest |
 | `scripts/verify-image.sh` | the verifier: rows over the built file, `out/verify-*.txt` |
 | `scripts/write-image.sh` | the writer: digest, whole-disk, unmounted, non-system, removable — then dd, then re-read the first MiB and the table |
 | `scripts/mk-card.sh` | the recovery writer: refuses a TESTBED image, records the card, prints the recovery checklist |
 | `tests/run-tests.sh`, `tests/p3-stray-test.sh`, `tests/write-image-test.sh` | the failure-side tests |
-| `docs/write-and-recover.md` | writing on Linux, verifying, boot order (what is and is not established), boot failure steps — R4c |
-| `docs/flash.md`, `docs/recovery.md`, `docs/boot-chain.md` | not written: R4c put the flash/recovery procedure in `docs/write-and-recover.md`; the four boot-chain invariants are still unclaimed |
-| `--distro` switch | stub only (X2): shaped for, not built |
+| `docs/write-and-recover.md` | writing on Linux, verifying, boot order (what is and is not established), boot failure steps |
+| `docs/flash.md`, `docs/recovery.md`, `docs/boot-chain.md` | not written: the flash/recovery procedure went into `docs/write-and-recover.md`; the four boot-chain invariants are still unclaimed |
+| `--distro` switch | stub only: shaped for, not built |
 
-## What this repo must never contain (§2.4, enforced by `lint`)
+## What this repo must never contain (enforced by `lint`)
 
 - Patch text, kernel config symbols, userspace package choices, firmware blobs.
 - **A raw card dump** (`backup.bin*`: the stock image's first 32 MiB as copied off a card):
   `.gitignore` covers it and `lint` fails on it. The boot region itself is committed as a reviewed
-  extract, `vendor/boot-region.bin.xz` (D22, `NOTICE.md`).
-- Anything on the cross-cutting forbidden list (§2.6), identical in all five repos — which is what
-  makes `backup.bin*`, `extlinux.conf` and `grub.cfg` a lint failure here rather than a review
-  comment.
+  extract, `vendor/boot-region.bin.xz` (`NOTICE.md`).
+- Anything on the cross-cutting list of paths no repository may track, identical in all five
+  repos — which is what makes `backup.bin*`, `extlinux.conf` and `grub.cfg` a lint failure here
+  rather than a review comment.
 
-## Version (§3.4)
+## Version
 
 `v7.3.5-r01.2` normally; `v7.3.5-r01.2.img.2` when only the rootfs/image side changed. It reuses the
 kernel string on purpose: the release is named after the one number a user can compare with upstream.
 
 ## CI: what it proves today
 
-`ci.yml` runs `lint` (any tracked path matching §2.6, which includes raw card dumps and
+`ci.yml` runs `lint` (any tracked path on the forbidden list above, which includes raw card dumps and
 `extlinux.conf`) and `tests` on every push. The end-to-end build - kernel, root filesystem, card
 image, verification, a QEMU boot - and the publishing of each night's image are
 `uconsole-r01-rootfs-arch`'s nightly workflow. The placeholder jobs in `ci.yml` stay disabled.
 
 ## Licence
 
-`LICENSE`: MIT, for this repository's own files (publish plan D23). The one piece of third-party
+`LICENSE`: MIT, for this repository's own files. The one piece of third-party
 material committed here, the vendor boot region, and the terms each part of an image carries:
 `NOTICE.md`. No licence over the boot region is claimed.

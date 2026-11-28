@@ -1,14 +1,14 @@
 #!/bin/sh
-# DS3 §4 row 3: apply the two things a flasher can leave on p2, once, then mark the gate.
+# First boot: apply the two things a flasher can leave on p2, once, then mark the gate.
 #
 #   /p2/authorized_keys          installed as /root/.ssh/authorized_keys (0600) and deleted from p2
 #   /p2/r01-firstboot.conf       HOSTNAME=<name>, TIMEZONE=<Area/City>, one per line, optional
 #
-# The image ships no credential (§7): no password hash, no key, no user. This is the only path that
+# The image ships no credential: no password hash, no key, no user. This is the only path that
 # works before the user has typed anything, and it is the flasher's file, not the image's.
 #
-# Carried in shape from uconsole-r01-arch/scripts/assemble_image.sh (the implementation DS3 §4
-# names), simplified to what the contract's row says. Not re-tested in this repo: it needs a booted
+# Carried in shape from the lab's image-assembly script (the implementation the image contract
+# names), simplified to what the contract says. Not re-tested in this repo: it needs a booted
 # card, and no image built here has been booted.
 set -eu
 marker=/root/.firstboot-done
@@ -29,7 +29,7 @@ esac
 mp=$(mktemp -d)
 trap 'umount "$mp" 2>/dev/null || true; rmdir "$mp" 2>/dev/null || true' EXIT
 # Read-write because the key file is deleted from p2 after it is installed: the same mount the
-# recovery markers need (DS3 §6). If p2 cannot be mounted the unit fails and is retried next boot —
+# recovery markers need. If p2 cannot be mounted the unit fails and is retried next boot —
 # marking the gate anyway would silently throw the key away.
 mount -t vfat -o rw "$p2" "$mp" || { echo "uconsole-firstboot: cannot mount $p2 read-write"; exit 1; }
 

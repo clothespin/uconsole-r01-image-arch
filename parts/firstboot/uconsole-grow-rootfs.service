@@ -1,6 +1,6 @@
 [Unit]
-# DS3 §4 unit 1. Before sysinit.target, because every later unit writes logs onto a filesystem that
-# must already be full size.
+# Before sysinit.target, because every later unit writes logs onto a filesystem that must already
+# be full size.
 #
 # OPT-IN, deliberately: growing rewrites the partition table, and the first version of this script
 # did that with an empty variable and left a card unbootable (2026-11-24).  A card that never grows

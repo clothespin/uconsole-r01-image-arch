@@ -1,4 +1,4 @@
-# The published kernel command line — DS3 (docs/design-image.md) §3.
+# The published kernel command line.
 #
 # The kernel is built with CONFIG_CMDLINE="" and CONFIG_CMDLINE_OF=y, so this string reaches Linux
 # only as /chosen/bootargs in the device tree: it is compiled into uconsole-r01.dtb on p3 at build
@@ -32,7 +32,7 @@
 #
 # No init=: /sbin/r01-init is lab bring-up scaffolding; the published image runs systemd as PID 1.
 # No earlyprintk=/systemd.setenv=SYSTEMD_LOG_LEVEL=debug, which the lab dtbs carry for bring-up
-# verbosity and DS3 §3's published line does not name.
+# verbosity and the published line does not name.
 #
 # panic=-1 REBOOTS immediately on a panic (kernel/panic.c: any non-zero timeout ends in
 # emergency_restart(); only panic=0 halts).  A ramoops console is registered (/proc/consoles), so

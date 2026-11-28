@@ -12,7 +12,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=../parts/inputs.sh
 . "$repo/parts/inputs.sh"
 
-scratch=${UC_R01_SCRATCH:-$HOME/projects/.scratch/r4a}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
 mkdir -p "$scratch"
 WORK=$(mktemp -d "$scratch/tests-$(date +%Y%m%d-%H%M%S)-XXXX")
 trap 'rm -rf "$WORK"' EXIT
@@ -67,12 +67,13 @@ expect_fatal kernel-package-substituted "not the pinned content: kernel package 
 # 3. overlay repo absent (a checkout at another commit behaves the same way: files.sha256 differs).
 expect_fatal overlay-missing "rootfs overlay (E3)" --overlay-repo "$WORK/no-rootfs-repo"
 
-# 4. bootloader absent — D15's region is required unless --no-bootloader says the published form.
-expect_fatal bootloader-missing "vendor boot region (D15)" --bootloader "$WORK/no-backup.bin.xz"
+# 4. bootloader absent — the vendor boot region is required unless --no-bootloader says the
+#    published form.
+expect_fatal bootloader-missing "vendor boot region" --bootloader "$WORK/no-backup.bin.xz"
 
 # 5. bootloader present, region-shaped, wrong content: the hash, not the length, is the gate.
 head -c "$INPUT_BOOTLOADER_LEN" /dev/zero > "$WORK/fake-region.bin"
-expect_fatal bootloader-substituted "not the pinned content: vendor boot region (D15)" \
+expect_fatal bootloader-substituted "not the pinned content: vendor boot region" \
 	--bootloader "$WORK/fake-region.bin"
 
 # 6. a testbed base tree that is a vendor image — the one thing --testbed-base must not lay in.
@@ -86,14 +87,14 @@ expect_fatal testbed-base-vendor-image "a vendor/card image is not laid in here"
 n=$(find "$out" -type f | wc -l)
 if [ "$n" = 0 ]; then ok "nothing-written" "out/ holds 0 files after 6 failed builds"; else no "nothing-written" "out/ holds $n files"; fi
 
-# 8. the p3 stray rule itself (DS3 §2), tested on a fabricated directory in tests/p3-stray-test.sh.
+# 8. the p3 stray rule itself, tested on a fabricated directory in tests/p3-stray-test.sh.
 if "$repo/tests/p3-stray-test.sh" >"$WORK/p3-stray.log" 2>&1; then
 	ok "p3-stray-rule" "$(grep -c '^PASS' "$WORK/p3-stray.log") assertions in tests/p3-stray-test.sh"
 else
 	no "p3-stray-rule" "$(tail -2 "$WORK/p3-stray.log" | tr '\n' ' ')"
 fi
 
-# 9. the telnet rule (DS3 §4, docs/07-traps.md #98) in tests/units-test.sh: the lookup make-image.sh
+# 9. the telnet rule in tests/units-test.sh: the lookup make-image.sh
 #    strips p4 with and verify-image.sh judges p4 by, on a fabricated tree. A lookup that matched
 #    nothing would strip nothing, pass every check and leave an unauthenticated root shell enabled.
 if "$repo/tests/units-test.sh" >"$WORK/units.log" 2>&1; then

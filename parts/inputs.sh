@@ -1,7 +1,7 @@
-# Every external input of this image, declared by checksum and nothing else — design-repos.md §3.2
-# ("the image consumes released artefacts and must not know what a patch, a config symbol or a
-# package split is"), edges E2 and E3, the boot region of decision D15, and the console payload
-# (below).
+# Every external input of this image, declared by checksum and nothing else — the image consumes
+# released artefacts and must not know what a patch, a config symbol or a package split is: E2 (the
+# kernel package), E3 (the board files, and a root filesystem tarball when one is given), the vendor
+# boot region, and the console payload (below).
 #
 # scripts/make-image.sh verifies each pin before it writes a byte; a missing or mismatching input
 # is a FATAL naming the input and the expected hash (exit 3). scripts/verify-image.sh re-checks the
@@ -12,33 +12,30 @@
 # These files are fragments: every value is read by the scripts that source them.
 # shellcheck disable=SC2034
 
-# E2 — the kernel package, built and verified in uconsole-r01-kernel-arch (R2). The package name
+# E2 — the kernel package, built and verified in uconsole-r01-kernel-arch. The package name
 # spells the version with dots (pkgver) and the module directory with a hyphen (`uname -r`); both
 # spellings are pinned so neither can drift on its own.
-INPUT_KERNEL_VERSION=7.3.5-r01.4
-INPUT_KERNEL_PKGVER=7.3.5.r01.4
-INPUT_KERNEL_PKGREL=2
-# The package pinned is CI's reproducible build of uconsole-r01-kernel-arch 64c2618 (2026-11-28,
-# Arch's riscv64-linux-gnu-gcc 16.2.1): five builds on three machines gave it.  It differs from
-# 96e061f5..., the CI build that passed the lab's acceptance on the board that day, only in the
-# build time it carries (52 bytes of vmlinuz); before that, a build-host package compiled by the
-# vendor's GCC 8.1 (574b1717...).  A pipeline that
-# has just built the package itself names its hash in UC_R01_KERNEL_PKG_SHA256; the build manifest
-# records whichever hash was used.
-INPUT_KERNEL_PKG_SHA256=${UC_R01_KERNEL_PKG_SHA256:-eb1a68473c39925b49efcf2b4058a7cfbcbf29a72494af6415737b13aeb27e26}
+INPUT_KERNEL_VERSION=7.3.5-r01.5
+INPUT_KERNEL_PKGVER=7.3.5.r01.5
+INPUT_KERNEL_PKGREL=1
+# The package pinned is the reproducible build of uconsole-r01-kernel-arch 57964de (2026-11-28,
+# Arch's riscv64-linux-gnu-gcc 16.2.1).  It differs from r01.4-2 (eb1a6847..., pinned before it) in
+# one device-tree comment and in the licence texts it installs; a CI build of r01.4-2 passed the
+# lab's acceptance on the board.  A pipeline that has just built the package itself names its hash
+# in UC_R01_KERNEL_PKG_SHA256; the build manifest records whichever hash was used.
+INPUT_KERNEL_PKG_SHA256=${UC_R01_KERNEL_PKG_SHA256:-6354dc5df7c0b5bd6e2ba03d8803b6e42a7c4be2946c02725bd2b2b730d0fead}
 
 # E3 — the board files (uconsole-r01-board: udev rules, units, helpers, firmware). What is pinned
 # is its shipped-file manifest: files.sha256 is what `apply-overlay.sh` verifies before writing,
 # and its own hash is what ties this build to one version of that tree. The Arch root filesystem
-# tarball E3 also names does not exist yet (uconsole-r01-rootfs-arch has no provisioner, see
-# README); --rootfs accepts it when it does.
-# Pinned: uconsole-r01-board 6f6dc8d (2026-11-28), 96 entries: the console font, its Unicode map
-# and /etc/vconsole.conf arrive with the overlay now, and /etc/kmscon/kmscon.conf is gone (D33).
-INPUT_OVERLAY_MANIFEST_SHA256=20a087ba014c5da67ecf20cbe348ee37d0411a47ffb5805d2dd2d1a5cb765370
+# tarball (--rootfs) is built by uconsole-r01-rootfs-arch, which pins the same manifest.
+# Pinned: uconsole-r01-board 1197ed5 (2026-11-28), 99 entries: the firmware's licence texts are
+# installed with it now.
+INPUT_OVERLAY_MANIFEST_SHA256=357420c6b2ea7a3418e8254e9d3dc097e5ed4f4200acc68f52c069f753439ab4
 
-# D15 — the vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
+# The vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
 # pkg with an OpenSBI fork and U-Boot 2022.01. Committed in this repository as
-# vendor/boot-region.bin.xz since 2026-11-28 (publish plan D22; NOTICE.md says what it is and what is
+# vendor/boot-region.bin.xz since 2026-11-28 (NOTICE.md says what it is and what is
 # not claimed). The pin is over the *uncompressed* region, because that is what lands in the image;
 # an .xz is accepted and decompressed, so a region extracted with scripts/extract_bootloader.sh from
 # a ClockworkPi image is accepted too.
@@ -61,9 +58,8 @@ input_default_bootloader() {
 }
 
 # The console: the kernel's, with the Powerline Terminus font and its Unicode map set through
-# /etc/vconsole.conf (publish plan D33). All three files are board files: they arrive with the
-# overlay and its manifest covers them, so this repository reads nothing from the lab tree for the
-# console any more. The hashes stay here as the image's own statement of which font it must
+# /etc/vconsole.conf. All three files are board files: they arrive with the overlay and its
+# manifest covers them, so this repository reads nothing else for the console any more. The hashes stay here as the image's own statement of which font it must
 # carry; verify-image.sh reads them back out of the built file. The reason for that much care: the
 # packaged `ter-powerline-v20b` has no Unicode table (PSF2 flags=0), setfont then clears the
 # console's map, and every non-ASCII glyph renders as an inverted "?".

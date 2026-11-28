@@ -1,6 +1,6 @@
 # Changelog — uconsole-r01-image
 
-Format: one section per git tag, newest first. The tag is the release (`v7.3.5-r01.2`, §3.4); the
+Format: one section per git tag, newest first. The tag is the release (`v7.3.5-r01.2`); the
 section names the kernel package (E2) and rootfs tarball (E3) it was built from, by sha256.
 
 ## Unreleased
@@ -36,9 +36,9 @@ the first image made from one.
   with the pinned package instead of being unpacked over it. The tarball is unpacked with numeric
   owners and its extended attributes; without `--xattrs` the file capabilities of `newuidmap` and
   `newgidmap` were dropped without a word, which the first image showed.
-- The builder has no console step any more. The panel console is the kernel's (publish plan D33);
-  the font, its Unicode map and `/etc/vconsole.conf` arrive with the overlay, and nothing is read
-  from the lab tree for the console. `--console-repo` and the kmscon rows are gone.
+- The builder has no console step any more. The panel console is the kernel's; the font, its
+  Unicode map and `/etc/vconsole.conf` arrive with the overlay, and nothing else is read for the
+  console. `--console-repo` and the kmscon rows are gone.
 - `verify-image.sh` judges the accounts by the rule decided on 2026-11-26: `root` and `cpi` with
   default passwords marked expired, and no other password in the image. New rows: `no-autologin`,
   `xattrs-kept`. `kmscon` is no longer a required command.
@@ -81,7 +81,7 @@ there the boot waits 90 s for `/dev/ttyGS0` before it calls itself complete.
 - **Not built**: no image has been made from this pin. The card that the overlay's changes were
   measured on runs a testbed image from 2026-11-24 with the changed files installed on top.
 
-### R4a — the builder, a built image, and its verifier
+### The builder, a built image, and its verifier
 
 Built on the build host from the pinned inputs: kernel package
 `86c2283370f0313c740f435a1e695e01b10ea94380b1774cbaf303b56403fc97`, overlay manifest
@@ -100,7 +100,7 @@ Built on the build host from the pinned inputs: kernel package
   and mode inside p4; boot region and `eGON.BT0` magic read back off the image; `boot.scr`'s
   type/arch/os from `mkimage -l`; the dtb's `/chosen/bootargs` compared with `parts/cmdline`.
 - `parts/layout.sh` gains `layout_p3_unexpected()` — the "p3 carries the boot path and nothing else"
-  rule (DS3 §2) in one place, so the verifier and its test cannot drift from each other.
+  rule in one place, so the verifier and its test cannot drift from each other.
 - `tests/run-tests.sh` (8/8): input table resolves; kernel package missing; kernel package
   substituted; overlay missing; bootloader missing; bootloader substituted — each exit 3 with no
   image written; `out/` untouched after the failures; the p3 stray rule.
@@ -110,9 +110,9 @@ Built on the build host from the pinned inputs: kernel package
   rootfs yet (E3's tarball is unpublished, so p4 is kernel package + overlay only), and
   `uconsole-r01-good.dtb`'s fallback path has nothing to fall back to until the marker exists.
 - `.github/workflows/ci.yml` untouched: `lint` still the only job with a body, the other four still
-  `if: ${{ false }}`. R4a did not enable them.
+  `if: ${{ false }}`. This change did not enable them.
 
-### R4b — testbed mode: the chain, provable without claiming a release
+### Testbed mode: the chain, provable without claiming a release
 
 The release path is unchanged: `p4` still gets the kernel package and the overlay and no base rootfs,
 because E3's tarball has no published source. `--testbed-base <dir>` is an opt-in mode that lays a
@@ -129,7 +129,7 @@ rootfs *tree* into `p4` before both, so the boot chain can be tried on hardware 
   than 95% of `p4` (naming the `--size-mb` it needs) instead of failing at the end of the build.
 - `scripts/verify-image.sh` gains the rows only a base rootfs can answer: `sbin-init` (resolved
   *inside* the tree, so an absolute link cannot be judged against this host), `etc-shadow`,
-  `etc-hostname`, `base-units` (DS3 §4: sshd, iwd, systemd-networkd, systemd-timesyncd), `unit-set`
+  `etc-hostname`, `base-units` (sshd, iwd, systemd-networkd, systemd-timesyncd), `unit-set`
   (the units `parts/units.sh` names, enabled set == its enabled list) and `testbed-marker`.
   `etc-shadow` and `base-rootfs` are no longer SKIP when p4 holds a tree: they are judged.
 - two verifier defects found by the testbed image and fixed: `overlay-installed` and `secrets` read
@@ -137,7 +137,7 @@ rootfs *tree* into `p4` before both, so the boot chain can be tried on hardware 
   `0700` `/root` reported a captured root password as absent — both now probe with `$SUDO`; and the
   `secrets` row printed root's password hash verbatim, which is a leak into exactly the commit
   messages the row exists to prevent (it now prints the length and the `$y$` prefix only).
-- testbed image (build host, from `uconsole-r01-arch/export/`): `out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img`,
+- testbed image (build host, from the captured card rootfs): `out/TESTBED-uconsole-r01-arch-7.3.5-r01.1.img`,
   4294967296 B (4096 MiB sparse, 2.2 GiB on disk), sha256
   `0d410c5f0f34bb955fb2ad9fdd46d767ff008570b76500547c0ebf2f760c9e2f`, 53518 entries laid into p4.
   Verifier: **26 PASS, 2 FAIL, 0 SKIP** (release path: 22 PASS, 0 FAIL, 2 SKIP, unchanged). The two
@@ -148,10 +148,10 @@ rootfs *tree* into `p4` before both, so the boot chain can be tried on hardware 
   of the six failing builds.
 - Nothing flashed, nothing booted, no board access, no push.
 
-### R4c — the write side: a writer that refuses, a recovery card, and the procedure
+### The write side: a writer that refuses, a recovery card, and the procedure
 
-The image contract says what a written card must be able to prove (DS1 §5–§6). This adds the
-operator's tools and drops several claims the lab tree does not support.
+The image contract says what a written card must be able to prove. This adds the operator's tools
+and drops several claims the lab's records do not support.
 
 - `scripts/write-image.sh` — refuses unless all of: the image's sha256 matches a `SHA256SUMS` line
   *beside it* (name-independent, so release and `TESTBED-…` images take the same path); the target is
@@ -171,19 +171,16 @@ operator's tools and drops several claims the lab tree does not support.
 - `scripts/mk-card.sh` — the recovery direction: refuses a `TESTBED-…` image (lab credentials, never
   proven to boot), delegates the write to `write-image.sh` so there is one set of refusals and one
   read-back, records `out/card-<UTC>.txt` (device, image, digest, host, time; `--record-dir` to
-  relocate) and prints the recovery checklist with the lab file behind each step.
+  relocate) and prints the recovery checklist, each step with its source.
 - `docs/write-and-recover.md` — Linux write/verify; the refusal table; the reader caveat
-  (`uconsole-r01-arch/scripts/flash.sh:5-14` watches a stalled `14cd:1212` transfer, this tool has no
-  watchdog); **macOS: not documented, deliberately** — no host, no macOS line in the lab tree, and the
+  (the lab's own writer watches a stalled `14cd:1212` transfer, this tool has no watchdog);
+  **macOS: not documented, deliberately** — no host, no macOS line in the lab's records, and the
   checks are `/sys`/`/proc` based, so a `dd` recipe would be an unexecuted instruction; **boot order:
-  no claim.** The lab tree has 0 hits for a boot-order statement; what it does say is that the
-  BootROM boots from the card (`uconsole-r01-arch/docs/design-image.md:85-86`) and the rootfs is
-  `/dev/mmcblk0p4` on it (`docs/00-status.md:12`). The no-boot steps are cited by path:
-  `docs/07-traps.md:1948` (trap #38, a stale address is not a dead board), `:62-66` (boot_id),
-  `docs/09-mainline-bringup.md:113-115` (the `1d6b:0104` `ttyGS0` gadget), `docs/06-access.md:7` and
-  `:106-112` (`screen /dev/ttyACM* 115200`, the node renumbers), `docs/07-traps.md:1650` (the login
-  prompt), `uconsole-r01-arch/diag/r01-hardreboot.sh` (sysrq `s`, `u`, `b` — never `b` first), and
-  `docs/09-mainline-bringup.md:187` (`1f3a:efe8` FEL with the card out, untested here).
+  no claim.** The lab's records have 0 hits for a boot-order statement; what they do say is that the
+  BootROM boots from the card and the rootfs is `/dev/mmcblk0p4` on it. The no-boot steps, each
+  from the lab's records: a stale address is not a dead board, boot_id, the `1d6b:0104` `ttyGS0`
+  gadget, `screen /dev/ttyACM* 115200` (the node renumbers), the login prompt, sysrq `s`, `u`, `b`
+  (never `b` first), and `1f3a:efe8` FEL with the card out (untested here).
 - `tests/write-image-test.sh` — **11/11**, no hardware, 3.3 s, every target a loop device or a host
   path: `digest-corrupt` (`3`), `not-a-block-device` (`3`), `mounted-device` (`3`), `no-confirm`
   (`3`), `partition-refused` (`/dev/nvme2n1p2`, `3`), `host-disk-refused` (`/dev/nvme2n1`, `3`),

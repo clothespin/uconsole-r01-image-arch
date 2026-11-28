@@ -1,4 +1,4 @@
-# Every built artefact is reproducible from tracked content plus the two sha256-pinned inputs (§3.2).
+# Every built artefact is reproducible from tracked content plus the two sha256-pinned inputs.
 
 # the image and whatever it is compressed to
 *.img
@@ -16,9 +16,9 @@ boot.scr
 *.raw
 *.loop
 
-# never commit a raw card dump (§2.4): the stock image's first 32 MiB as copied off a card. The boot
-# region itself is committed as vendor/boot-region.bin.xz (publish plan D22), a reviewed extract;
-# this rule and `lint` keep the raw dumps out.
+# never commit a raw card dump: the stock image's first 32 MiB as copied off a card. The boot
+# region itself is committed as vendor/boot-region.bin.xz, a reviewed extract; this rule and
+# `lint` keep the raw dumps out.
 backup.bin
 backup.bin.*
 

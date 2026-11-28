@@ -1,8 +1,8 @@
-# The partition table and every size in the image — design-repos.md §4.4: "the single place the
-# sizes live, so ci/assert-layout.sh can compare a built image's sfdisk -d against the documented
-# table instead of trusting it".
+# The partition table and every size in the image — the single place the sizes live, so
+# ci/assert-layout.sh can compare a built image's sfdisk -d against the documented table instead of
+# trusting it.
 #
-# The values are the image contract, docs/design-image.md §1 (DS3). They are the stock ClockworkPi
+# The values are the image contract. They are the stock ClockworkPi
 # geometry, kept verbatim because the vendor u-boot's distro-boot scan and its `distro_bootpart`
 # are built around it. Sourced by scripts/make-image.sh (which writes the table) and by
 # scripts/verify-image.sh (which re-reads it off the built file).
@@ -56,8 +56,8 @@ LAYOUT_P4_HASH_SEED=52303141-0004-4000-8000-0000000000a4
 # mkfs.ext4 from e2fsprogs 1.47 enables orphan_file and metadata_csum_seed by default. Both are
 # read-only-incompatible: the vendor u-boot's ext4fs driver is a 2021 loader, not an ext4
 # implementation, and refuses such a filesystem — observed on this board as "backlight on, LCD
-# black forever". DS3 §1 requires the build to fail, not warn, if they appear; verify-image.sh
-# re-reads the feature list off the built partitions.
+# black forever". The image contract requires the build to fail, not warn, if they appear;
+# verify-image.sh re-reads the feature list off the built partitions.
 LAYOUT_EXT4_COMPAT="-O has_journal,ext_attr,resize_inode,dir_index,filetype,extent,64bit,flex_bg,sparse_super,large_file,huge_file,dir_nlink,extra_isize,metadata_csum,^orphan_file,^metadata_csum_seed,^encrypt,^casefold,^verity,^project,^quota,^bigalloc,^inline_data,^ea_inode,^stable_inodes,^large_dir,^sparse_super2"
 
 # The documented table, as text, for the build transcript and the README.
@@ -97,7 +97,7 @@ layout_actual() {
 		}'
 }
 
-# DS3 §2 says p3 carries the boot path and nothing else. Which names are the boot path is a rule,
+# p3 carries the boot path and nothing else. Which names are the boot path is a rule,
 # not a per-caller judgement, so it lives here and both the builder's printout and the verifier's
 # stray check read it. Prints the unexpected entry names of directory $1 (kernel version $2);
 # empty output means p3 is exactly the contract's set.

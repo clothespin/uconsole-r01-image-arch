@@ -26,7 +26,7 @@ if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
 	SOURCE_DATE_EPOCH=$(git -C "$repo" log -1 --format=%ct -- scripts parts firmware vendor 2>/dev/null || true)
 	[ -n "$SOURCE_DATE_EPOCH" ] || die "no history in $repo to take SOURCE_DATE_EPOCH from (a shallow clone?): set it"
 fi
-scratch=${UC_R01_SCRATCH:-$root/.scratch/r4a}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
 mkdir -p "$scratch" "$repo/.cache/pacman-pkg"
 
 # Mount what lies outside the projects directory: existing absolute paths among the arguments, the

@@ -1,10 +1,10 @@
 #!/bin/sh
 # Expand partition 4 to the end of the card/eMMC and grow ext4 into it. Runs once, gated by
-# /root/.rootfs-grown (DS3 §4 unit 1). The image ships a 4 GiB-wide p4 because it must flash to
+# /root/.rootfs-grown. The image ships a 4 GiB-wide p4 because it must flash to
 # any card ≥ 4 GiB; without this a 64 GB card would carry a 4 GiB root and the journals would die
 # of ENOSPC.
 #
-# Carried from uconsole-r01-arch/scripts/assemble_image.sh, which DS3 §4 names as the implementation
+# Carried from the lab's image-assembly script, which the image contract names as the implementation
 # that exists today, so the image behaves the way the board has already been measured to behave.
 # It is not re-tested in this repo: it needs a booted card.
 set -e

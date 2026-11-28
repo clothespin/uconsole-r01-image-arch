@@ -11,7 +11,7 @@
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-scratch=${UC_R01_SCRATCH:-$HOME/projects/.scratch/r4c}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image-write-test}
 mkdir -p "$scratch" || exit 1
 WORK=$(mktemp -d "$scratch/write-image-test-$(date +%Y%m%d-%H%M%S)-XXXX") || exit 1
 
@@ -245,7 +245,7 @@ if [ -n "${wloop:-}" ]; then
 	log=$WORK/mk-card-dry-run.log
 	if "$repo/scripts/mk-card.sh" --image "$img" --target "$wloop" --dry-run >"$log" 2>&1 &&
 		grep -qF 'recovery checklist' "$log"; then
-		ok mk-card-dry-run "write-image plan printed, then the recovery checklist with its lab citations"
+		ok mk-card-dry-run "write-image plan printed, then the recovery checklist"
 	else
 		no mk-card-dry-run "exit $?, or no checklist"
 		excerpt "$log"

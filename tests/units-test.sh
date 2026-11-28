@@ -5,7 +5,7 @@
 # telnet.socket and two ordinary units, and asserts the same functions both scripts call name the
 # telnet family and only it. Without it, a lookup that silently matched nothing would strip nothing,
 # report nothing and still print PASS — which is exactly how telnetd.service stayed enabled in the
-# captured card rootfs (uconsole-r01-arch docs/07-traps.md #98).
+# captured card rootfs.
 #
 #   tests/units-test.sh
 set -uo pipefail
@@ -14,7 +14,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=../parts/units.sh
 . "$repo/parts/units.sh"
 
-scratch=${UC_R01_SCRATCH:-$HOME/projects/.scratch/r4a}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
 mkdir -p "$scratch"
 WORK=$(mktemp -d "$scratch/units-XXXX")
 trap 'rm -rf "$WORK"' EXIT

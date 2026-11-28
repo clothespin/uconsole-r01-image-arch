@@ -14,12 +14,12 @@
 #     which digest, which device, which host. The next time someone asks "what is on that card", the
 #     answer is a file rather than a memory.
 #
-# The checklist it prints afterwards is a pointer at the lab tree, not a second copy of it: the
-# procedure lives in docs/write-and-recover.md §7, and each step names the file it came from.
+# The checklist it prints afterwards is a summary, not a second copy: the procedure lives in
+# docs/write-and-recover.md §7.
 set -uo pipefail
 
 
-# A device name is not an identity (trap 128).  Refuse to write without the disk's
+# A device name is not an identity.  Refuse to write without the disk's
 # ID_SERIAL_SHORT, and check it against what the caller expected.
 LIBDIR="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$LIBDIR/lib/target-identity.sh" ]; then . "$LIBDIR/lib/target-identity.sh"
@@ -115,12 +115,12 @@ esac
 
 cat <<'EOF'
 
-recovery checklist — the full procedure is docs/write-and-recover.md §5; each step's source:
-  1. card in, power on, watch the USB console:  screen /dev/ttyACM0 115200        (uconsole-r01-arch/docs/06-access.md:7)
-     the node renumbers after a re-enumeration — resolve it, do not hard-code it   (uconsole-r01-arch/docs/06-access.md:106-112)
-  2. log in as root with the device root password ($R01_PASS in the lab)          (uconsole-r01-arch/docs/07-traps.md:1650)
-  3. board wedged but powered: /root/r01-hardreboot.sh on the board               (uconsole-r01-arch/diag/r01-hardreboot.sh,
-     it sets sysrq 176 and does s, u, b in that order — never 'b' first)           uconsole-r01-arch/docs/00-status.md:16)
-  4. unreachable is not dead: check the address before the card                  (uconsole-r01-arch/docs/07-traps.md #38)
-  5. no card boot at all: the D1 comes up as 1f3a:efe8 (FEL) with the card out    (uconsole-r01-arch/docs/09-mainline-bringup.md:187)
+recovery checklist — the full procedure is docs/write-and-recover.md §7:
+  1. card in, power on, watch the USB console:  screen /dev/ttyACM0 115200
+     the node renumbers after a re-enumeration — resolve it, do not hard-code it
+  2. log in as root with the device root password ($R01_PASS in the lab)
+  3. board wedged but powered: /root/r01-hardreboot.sh on the board;
+     it sets sysrq 176 and does s, u, b in that order — never 'b' first
+  4. unreachable is not dead: check the address before the card
+  5. no card boot at all: the D1 comes up as 1f3a:efe8 (FEL) with the card out
 EOF

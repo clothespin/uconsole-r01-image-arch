@@ -30,7 +30,7 @@ done
 [ -n "$CMDLINE" ] || { echo "no command line to write" >&2; exit 2; }
 . "$(dirname "$0")/lib/target-identity.sh"
 if [ -n "$TARGET" ] && [ -n "$IMAGE" ]; then echo "give --target or --image, not both" >&2; exit 2; fi
-# A device name is not an identity (trap 128).  Writing to the wrong disk here means
+# A device name is not an identity.  Writing to the wrong disk here means
 # patching someone else's bootloader.
 if [ -n "$TARGET" ]; then
 	dev_identity "$TARGET"

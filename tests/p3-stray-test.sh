@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The p3 stray rule ("p3 carries the boot path and nothing else", DS3 §2) is a name list in
+# The p3 stray rule ("p3 carries the boot path and nothing else") is a name list in
 # parts/layout.sh. This test fabricates a p3-shaped directory — the contract's files, plus one
 # stray — and asserts the same function the verifier calls names exactly the stray. Without it, a
 # verifier whose list silently matched everything would still print PASS on every real image.
@@ -14,7 +14,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 . "$repo/parts/inputs.sh"
 
 kv=$INPUT_KERNEL_VERSION
-scratch=${UC_R01_SCRATCH:-$HOME/projects/.scratch/r4a}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
 mkdir -p "$scratch"
 WORK=$(mktemp -d "$scratch/p3-stray-XXXX")
 trap 'rm -rf "$WORK"' EXIT

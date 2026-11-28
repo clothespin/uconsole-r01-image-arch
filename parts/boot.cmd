@@ -4,9 +4,9 @@
 # over prefixes "/" then "/boot/", after extlinux/extlinux.conf (which must be absent, or this file
 # is never reached — docs/boot-chain.md invariant 1).
 #
-# What it does, and nothing else (DS3 §3): pick the kernel filename and the dtb filename, load both,
-# booti. No vendor fallback, no USE-* switches, no marker writes other than the rollback marker of
-# DS3 §6. @KERNEL@ and @DTB@ are substituted at build time.
+# What it does, and nothing else: pick the kernel filename and the dtb filename, load both,
+# booti. No vendor fallback, no USE-* switches, no marker writes other than the rollback marker
+# below. @KERNEL@ and @DTB@ are substituted at build time.
 #
 # The markers are files in the root of p2 because u-boot must write them and Linux must delete them,
 # and this u-boot has no `rm`. Nothing here deletes anything: it only writes.
@@ -19,7 +19,7 @@ setenv r01_kimg @KERNEL@
 setenv r01_dtb @DTB@
 setenv r01_good uconsole-r01-good.dtb
 
-# DS3 §6 rollback: r01-ML-OK.txt on p2 means the previous boot reached userspace and was judged good,
+# Rollback: r01-ML-OK.txt on p2 means the previous boot reached userspace and was judged good,
 # so the shipped dtb may be used. Absent, the last known-good dtb is loaded instead, once, and the
 # rollback is recorded for the good-boot hook to act on. The first boot has no -good file and
 # therefore nothing changes.

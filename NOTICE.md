@@ -1,12 +1,12 @@
 # Third-party material in this repository and in the images it builds
 
 The project's own files here - the scripts, the layout, the U-Boot script text, the tests and the
-docs - are MIT (`LICENSE`; publish plan D23). This file covers what is not ours.
+docs - are MIT (`LICENSE`). This file covers what is not ours.
 
 ## 1. The vendor boot region: `vendor/boot-region.bin.xz`
 
 Every image this repository builds carries the vendor boot chain at device bytes 8192 .. 32 MiB,
-copied byte for byte from this file (publish plan D15, D22).
+copied byte for byte from this file.
 
 | field | value |
 |---|---|
@@ -44,9 +44,9 @@ MAC address, key, e-mail address, host name or path.
 
 | part of the image | comes from | terms |
 |---|---|---|
-| the kernel package | `uconsole-r01-kernel-arch`, with the patch series of `uconsole-r01-patches` | GPL-2.0, the kernel's |
+| the kernel package | `uconsole-r01-kernel-arch`, with the patch series of `uconsole-r01-patches` | GPL-2.0, the kernel's; it embeds the board's Wi-Fi and Bluetooth firmware and the wireless regulatory database, whose licence texts it installs in `/usr/share/licenses/linux-uconsole-r01/` (that repository's `NOTICE.md`) |
 | the Arch Linux packages | Arch Linux RISC-V, installed by `uconsole-r01-rootfs-arch` | each package's own; their texts are in `/usr/share/licenses` on the image |
-| the board files | `uconsole-r01-board` | MIT, except three Broadcom/Cypress firmware files and a console font, whose terms that repository's `NOTICE.md` records |
+| the board files | `uconsole-r01-board` | MIT, except three Broadcom/Cypress firmware files and a console font, whose licence texts are installed in `/usr/share/licenses/uconsole-r01-board/` (that repository's `NOTICE.md`) |
 | the boot region | this repository, section 1 | none claimed |
 | `boot.scr`, the partition layout, the first-boot units | this repository | MIT |
 
@@ -55,5 +55,5 @@ MAC address, key, e-mail address, host name or path.
 1. Never add a licence text of our own invention.
 2. Never commit a vendor DTB, a vendor kernel or a raw card dump (`backup.bin*`): `lint` refuses
    them. The boot region above is committed on purpose, as a reviewed, documented extract.
-3. Firmware blobs belong to `uconsole-r01-board`; they reach an image through the root
-   filesystem, never through this repository.
+3. Firmware blobs belong to `uconsole-r01-board` and `uconsole-r01-kernel-arch`; they reach an
+   image through the board files and the kernel package, never through this repository.

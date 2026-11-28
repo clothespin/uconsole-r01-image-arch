@@ -7,7 +7,7 @@
 # reads the .img (its MBR, the raw boot region, the mounted p3/p4) and compares what it finds
 # against parts/layout.sh, parts/inputs.sh, parts/units.sh, parts/cmdline, the kernel package and
 # the overlay's files.sha256. Rows print PASS/FAIL/SKIP with the value they judged, in the same
-# shape as the contract's selftest (§5), so a green run can be re-read rather than believed.
+# shape as the contract's selftest, so a green run can be re-read rather than believed.
 #
 # exit 0 only when FAIL=0. SKIP is a row that this image cannot answer (no base rootfs, no
 # hardware) and never fails a run; that is the contract's own rule, not a convenience. An image
@@ -79,7 +79,7 @@ overlay_repo=$(input_default_overlay_repo)
 bootloader_mode=embed
 dtb_variant=board
 img=""
-scratch=${UC_R01_SCRATCH:-$HOME/projects/.scratch/r4a}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--image) img=${2:?--image needs a path}; shift 2 ;;
@@ -149,7 +149,7 @@ if [ "$bootloader_mode" = embed ]; then
 else
 	nonempty=$(dd if="$img" bs=512 skip="$start" count=$(( INPUT_BOOTLOADER_LEN / 512 )) status=none | tr -d '\0' | wc -c)
 	if [ "$nonempty" = 0 ]; then
-		row PASS boot-region "zero-filled $LAYOUT_BOOTLOADER_OFFSET..32MiB, as DS3 §1's published form requires"
+		row PASS boot-region "zero-filled $LAYOUT_BOOTLOADER_OFFSET..32MiB, as the published form requires"
 	else
 		row FAIL boot-region "$nonempty non-zero bytes in a region that must be empty"
 	fi
@@ -183,9 +183,10 @@ else
 fi
 
 # --- 3b. the base rootfs: rows that only an image with one can answer ---------------------------
-# These are the rows the release path SKIPs while E3's base tarball is unpublished. With a tree in
-# p4 they are judged, and a tree that is a captured card rootfs is judged as what it is: DS3 §7
-# wants root locked and no cpi password, and a capture has both, so those rows FAIL and say why.
+# These are the rows an image built without a root filesystem SKIPs. With a tree in
+# p4 they are judged, and a tree that is a captured card rootfs is judged as what it is: the image
+# contract wants root locked and no cpi password, and a capture has both, so those rows FAIL and
+# say why.
 if [ "$testbed" = 1 ] && [ "$has_base" = 0 ]; then
 	row FAIL testbed-base "a TESTBED image must carry the rootfs it was built around, and p4 has none"
 fi
@@ -201,9 +202,9 @@ if [ "$has_base" = 1 ]; then
 
 	if [ -f "$p4/etc/shadow" ]; then
 		shadow_mode=$($SUDO stat -c '%a' "$p4/etc/shadow")
-		# Publish plan D24: root and cpi have the documented default passwords, and both are marked
-		# expired, so the first login has to set a new one. The row names states, never a hash: this
-		# output gets pasted into commit messages.
+		# The account rule (decided 2026-11-26): root and cpi have the documented default passwords,
+		# and both are marked expired, so the first login has to set a new one. The row names
+		# states, never a hash: this output gets pasted into commit messages.
 		acct="" acct_bad=""
 		for u in root cpi; do
 			# the awk program is single-quoted on purpose: $1..$3 are awk's fields (SC2016)
@@ -217,9 +218,9 @@ if [ "$has_base" = 1 ]; then
 			esac
 		done
 		if [ -z "$acct_bad" ]; then
-			row PASS etc-shadow "present (mode $shadow_mode);$acct — default passwords the first login must change (D24)"
+			row PASS etc-shadow "present (mode $shadow_mode);$acct — default passwords the first login must change"
 		else
-			row FAIL etc-shadow "present (mode $shadow_mode);$acct_bad${acct:+; as wanted:$acct} — D24 wants root and cpi with a default password marked expired; a captured card rootfs carries the card's own passwords"
+			row FAIL etc-shadow "present (mode $shadow_mode);$acct_bad${acct:+; as wanted:$acct} — the account rule wants root and cpi with a default password marked expired; a captured card rootfs carries the card's own passwords"
 		fi
 	else
 		row FAIL etc-shadow "a p4 holding a rootfs has no /etc/shadow"
@@ -243,8 +244,8 @@ if [ "$has_base" = 1 ]; then
 		row FAIL etc-hostname "missing: nothing names the host a fresh session logs into"
 	fi
 
-	# DS3 §4 row `units`: sshd, iwd, systemd-networkd, systemd-timesyncd. Offline the judgeable form
-	# is the enablement symlink, and the row quotes which target directory carries it.
+	# The image contract's `units` row: sshd, iwd, systemd-networkd, systemd-timesyncd. Offline the
+	# judgeable form is the enablement symlink, and the row quotes which target directory carries it.
 	found="" missing=""
 	for u in sshd.service iwd.service systemd-networkd.service systemd-timesyncd.service; do
 		link=$(find "$p4/etc/systemd/system" -mindepth 2 \( -path '*.wants/*' -o -path '*.requires/*' \
@@ -252,14 +253,14 @@ if [ "$has_base" = 1 ]; then
 		if [ -n "$link" ]; then found="$found $u in $(basename "$(dirname "$link")");"; else missing="$missing $u"; fi
 	done
 	if [ -z "$missing" ]; then
-		row PASS base-units "DS3 §4 units enabled by the base tree:$found"
+		row PASS base-units "the contract's base units enabled by the base tree:$found"
 	else
 		row FAIL base-units "not enabled:$missing (enabled:${found:- none})"
 	fi
 
 	# The unit set == parts/units.sh: every unit that file names and this image enables must be one
 	# of its enabled entries, and no entry of its must-be-off list may be enabled. Restricted to the
-	# units it names — the overlay's own units (R3) are reported, not judged.
+	# units it names — the overlay's own units are reported, not judged.
 	declared=$( { printf '%s\n' "$R01_UNITS_ENABLED"; printf '%s\n' "$R01_UNITS_NEVER_ENABLED"; } \
 		| sed -e 's/:.*//' -e 's/[[:space:]]//g' | sed '/^$/d' | sort -u)
 	declared_on=$(printf '%s\n' "$R01_UNITS_ENABLED" | sed -e 's/:.*//' -e 's/[[:space:]]//g' \
@@ -278,7 +279,7 @@ if [ "$has_base" = 1 ]; then
 	row INFO units-not-declared "$other enabled units are outside parts/units.sh's remit (the base tree's and the overlay's: sshd, iwd, networkd, …)"
 fi
 
-# --- 4. ext4 feature sets (DS3 §1: a feature the vendor loader cannot read fails the build) ----
+# --- 4. ext4 feature sets (a feature the vendor loader cannot read fails the build) -------------
 for p in 3 4; do
 	feat=$($SUDO dumpe2fs -h "${L}p$p" 2>/dev/null | sed -n 's/^Filesystem features: *//p')
 	bad=""
@@ -289,7 +290,7 @@ for p in 3 4; do
 	else row FAIL "ext4-p$p" "incompatible feature(s):$bad"; fi
 done
 
-# --- 5. p3: the boot path, nothing else (DS3 §2) ------------------------------------------------
+# --- 5. p3: the boot path, nothing else ---------------------------------------------------------
 kv=$INPUT_KERNEL_VERSION
 [ -f "$p3/boot.scr" ] || die "p3 has no boot.scr"
 scr=$(mkimage -l "$p3/boot.scr" 2>&1)
@@ -345,7 +346,7 @@ stray=$(layout_p3_unexpected "$p3" "$kv")
 if [ -z "$stray" ]; then row PASS p3-only-contract-files "boot.scr, vmlinuz-$kv, uconsole-r01.dtb$( [ -f "$p3/uconsole-r01-good.dtb" ] && printf ', uconsole-r01-good.dtb')"
 else row FAIL p3-only-contract-files "unexpected: $(printf '%s' "$stray" | tr '\n' ' ')"; fi
 
-# --- 6. p2 ships empty (DS3 §2) ----------------------------------------------------------------
+# --- 6. p2 ships empty -------------------------------------------------------------------------
 if $SUDO mount -o ro "${L}p2" "$WORK/mnt/p2" 2>/dev/null; then
 	n=$($SUDO find "$WORK/mnt/p2" -mindepth 1 | wc -l)
 	if [ "$n" = 0 ]; then row PASS p2-empty "0 entries (marker channel, not storage)"; else row FAIL p2-empty "$n entries"; fi
@@ -405,7 +406,7 @@ done < "$tmp"
 if [ "$ok" = "$entries" ]; then row PASS overlay-installed "$ok/$entries manifest entries verified in p4 (sha256, size, mode)"
 else row FAIL overlay-installed "$ok/$entries verified; mismatched:$(printf '%s' "$bad" | cut -c1-400)"; fi
 
-# --- 9. firmware, by hash (DS3 §7 / D4) ---------------------------------------------------------
+# --- 9. firmware, by hash -----------------------------------------------------------------------
 for want in "brcmfmac43456-sdio.bin 585884 7978727a783db09f44de2e87b3348adf0fa0b1c6f85ee093545f94f0e57f180f" \
             "BCM4345C5.hcd 55676 fb9f4ec2df5301bd35f416384e103c012c5983024c49aa72fbbaf90177512caa"; do
 	# three fields per line; splitting the line is the point (SC2086)
@@ -421,7 +422,7 @@ txt=$p4/usr/lib/firmware/brcm/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt
 [ -f "$txt" ] && row INFO firmware-board-file "$(stat -c %s "$txt") bytes, sha256 $(sha256sum < "$txt" | cut -d' ' -f1)"
 
 # --- 10. the console: the kernel's, with the font payload ----------------------------------------
-# The panel console is the kernel's (publish plan D33): a login on tty1, the Powerline Terminus
+# The panel console is the kernel's: a login on tty1, the Powerline Terminus
 # font and its Unicode map set through /etc/vconsole.conf. The two font files arrive with the
 # overlay; these rows are the image's own check that it carries the font with a Unicode table and
 # not the packaged one without, which is the difference between block glyphs and an inverted "?"
@@ -461,7 +462,7 @@ else
 	row FAIL kernel-version "p4/usr/lib/uconsole-r01/kernel-version is missing"
 fi
 
-# --- 12. secrets (DS3 §7) -----------------------------------------------------------------------
+# --- 12. secrets --------------------------------------------------------------------------------
 # Every probe here is privileged: a base rootfs carries 0700/0750 directories (/root, /etc/sudoers.d,
 # /var/lib/iwd) where an unprivileged find reports "nothing there" and the row would pass on a leak.
 leaks=""
@@ -479,7 +480,8 @@ n=$($SUDO find "$p4" -name authorized_keys 2>/dev/null | wc -l)
 [ "$n" = 0 ] || leaks="$leaks $n authorized_keys"
 if $SUDO test -s "$p4/etc/machine-id"; then leaks="$leaks machine-id-populated"; fi
 if $SUDO test -f "$p4/etc/shadow"; then
-	# D24: the only passwords an image may carry are the defaults of root and cpi, both expired.
+	# The account rule: the only passwords an image may carry are the defaults of root and cpi,
+	# both expired.
 	# Name the account, never the hash: this output is pasted into commit messages, and a password
 	# hash in a commit body is the leak the row exists to prevent.
 	# the awk programs are single-quoted on purpose: $1..$3 are awk's fields (SC2016)
@@ -493,7 +495,7 @@ else
 	# 3b judged this row when a base rootfs is present; only a base-less image has nothing to read.
 	[ "$has_base" = 1 ] || row SKIP etc-shadow "no base rootfs in this image: there is no /etc/shadow to judge"
 fi
-# DS3 §7 "no $HOME/… in any shipped script or unit": these are the files this repo contributes.
+# No $HOME/… in any shipped script or unit: these are the files this repo contributes.
 for f in "$p4"/etc/systemd/system/uconsole-*.service "$p4"/etc/systemd/system/ssh-host-keys.service \
 	"$p4"/usr/local/lib/uconsole-r01/*; do
 	[ -f "$f" ] || continue
@@ -502,7 +504,7 @@ done
 if [ -z "$leaks" ]; then row PASS secrets "no host keys, authorized_keys, /root/.ssh, shell history, *.psk, populated machine-id, password that is not an expired default"
 else row FAIL secrets "leaks:$(printf '%s' "$leaks" | cut -c1-400)"; fi
 
-# --- 13. unit enablement (parts/units.sh, DS3 §4, D20) -----------------------------------------
+# --- 13. unit enablement (parts/units.sh) ------------------------------------------------------
 systemd=$p4/etc/systemd/system
 miss=""
 for spec in $R01_UNITS_ENABLED; do
@@ -540,7 +542,7 @@ done
 if [ -z "$viol" ]; then
 	row PASS units-quiescent "$(printf '%s' "$R01_UNITS_NEVER_ENABLED" | wc -w) installed-and-off units (4G/GNSS/battery/selftest) have no enablement symlink"
 else
-	row FAIL units-quiescent "enabled but must be off (D20):$viol"
+	row FAIL units-quiescent "enabled but must be off:$viol"
 fi
 # serial-getty@ttyS0 has no UART behind it and floods the screen with start timeouts;
 # the console is ttyGS0 (USB gadget).  It was enabled in the captured tree (2026-11-22).
@@ -604,7 +606,7 @@ done
 # The modem's data path is the RNDIS personality (1e0e:9011) and its driver is built in, so usb0
 # appears with no initramfs and no modprobe.  The trap: `AT+CUSBPIDSWITCH=9011,1,1` answers OK
 # and the device re-enumerates even when CONFIG_USB_NET_RNDIS_HOST is absent - the interface just
-# never appears and nothing logs an error (uconsole-r01-arch docs/07-traps.md #128).  =m would
+# never appears and nothing logs an error.  =m would
 # work only if something modprobed it, and nothing does.
 kmod="$WORK/pkg/usr/lib/modules/$kv"
 if grep -qx 'CONFIG_USB_NET_RNDIS_HOST=y' "$kmod/config" 2>/dev/null \
@@ -640,7 +642,7 @@ else
 fi
 # The telnet remote shell: never enabled, whichever tree p4 came from (parts/units.sh). On 2323 it
 # was an unauthenticated root shell — `busybox telnetd -F -p 2323 -l /bin/login`, no credentials
-# needed (uconsole-r01-arch docs/07-traps.md #98). The captured card rootfs enables it, so an image
+# needed. The captured card rootfs enables it, so an image
 # built on that tree carried it until make-image.sh started stripping it; this is the row that would
 # have failed. Counted, not just searched: "none of N" can be re-read, "none" cannot.
 enabled_n=$(units_enablement "$p4" | wc -l | tr -d ' ')
@@ -648,7 +650,7 @@ telnet_links=$(units_telnet_enablement "$p4")
 if [ -z "$telnet_links" ]; then
 	row PASS telnet-off "none of the $enabled_n enablement symlinks in p4 is $R01_UNITS_TELNET_GLOB (<target>.wants/.requires/.upholds under /etc/systemd/system and /usr/lib/systemd/system)"
 else
-	row FAIL telnet-off "enabled: $(printf '%s' "$telnet_links" | sed "s|^$p4||" | tr '\n' ' ')— an unauthenticated root shell on 2323 (docs/07-traps.md #98)"
+	row FAIL telnet-off "enabled: $(printf '%s' "$telnet_links" | sed "s|^$p4||" | tr '\n' ' ')— an unauthenticated root shell on 2323"
 fi
 row INFO selftest-unit "$([ -f "$systemd/uconsole-selftest.service" ] && echo present || echo absent) (/usr/bin/uconsole-selftest ships from the overlay; it is not built yet)"
 
@@ -663,7 +665,7 @@ row INFO not-covered "never booted, never flashed: boot.scr execution, the vendo
 echo
 if [ "$testbed" = 1 ]; then
 	echo "testbed /TESTBED-IMAGE in $img_name: not a release, must never be published"
-	echo "        a FAIL above is either the captured rootfs' own credentials (etc-shadow, secrets — DS3 §7"
+	echo "        a FAIL above is either the captured rootfs' own credentials (etc-shadow, secrets — the image contract"
 	echo "        fails them by design, and that is why this image cannot be one) or a real defect"
 fi
 echo "rows: PASS=$rows_pass FAIL=$rows_fail SKIP=$rows_skip"

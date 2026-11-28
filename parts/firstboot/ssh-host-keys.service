@@ -1,7 +1,7 @@
 [Unit]
-# DS3 §4 unit 2, and DS3 §7: host keys are generated on first boot and never shipped, because a
-# shared private host key would let anyone MITM every box built from the image. The build deletes
-# /etc/ssh/ssh_host_* from p4 (scripts/make-image.sh) and verify-image.sh fails if any reappear.
+# Host keys are generated on first boot and never shipped, because a shared private host key would
+# let anyone MITM every box built from the image. The build deletes /etc/ssh/ssh_host_* from p4
+# (scripts/make-image.sh) and verify-image.sh fails if any reappear.
 Description=Generate OpenSSH host keys on first boot
 After=systemd-tmpfiles-setup.service
 Before=sshd.service

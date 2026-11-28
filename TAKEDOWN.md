@@ -12,7 +12,8 @@ named.
 ## Removing the boot region
 
 1. `git rm vendor/boot-region.bin.xz`, and delete every published `.img` (and compressed `.img`)
-   from the releases: each one embeds the region at bytes 8192 .. 32 MiB and is the same material.
+   from the releases of `uconsole-r01-rootfs-arch`, where the nightly publishes them: each one
+   embeds the region at bytes 8192 .. 32 MiB and is the same material.
    Kernel packages, root filesystem tarballs and their package files do not contain it.
 2. Put a `vendor/README.md` in its place:
 
@@ -25,10 +26,10 @@ named.
 3. Nothing in the build changes: `make-image.sh` and `verify-image.sh` check the region against
    its pinned sha256 (`parts/inputs.sh`) wherever it comes from, and fail naming the expected hash
    when it is missing. Check with one build using a region extracted as above.
-4. CI can then no longer build a card image without a region it is given; build it with
-   `--no-bootloader` until a way to supply one is decided.
+4. The nightly can then no longer build a card image without a region it is given; build it with
+   `--no-bootloader`, and stop publishing images, until a way to supply one is decided.
 5. Update the statements that say the file ships: `NOTICE.md` section 1, `README.md`, and the
-   publish plan's D15 and D22. Keep the facts - the inspection is what makes the extraction
+   documentation's licence page. Keep the facts - the inspection is what makes the extraction
    instructions trustworthy, and it is not a redistribution.
 
 ## Replying

@@ -12,7 +12,7 @@
 #      image at all, so it has to keep working on its own.
 #
 # What the blob contains, region by region, and the licence facts recorded about it: NOTICE.md.
-# The position the project takes: publish plan D15 and D22 (shipped, no licence claimed).
+# The position the project takes: the region is shipped, and no licence over it is claimed.
 #
 #   scripts/extract_bootloader.sh uConsole_R01_v1.3b.img.xz ~/r01-bootloader.bin
 #   scripts/make-image.sh --bootloader ~/r01-bootloader.bin [...]

@@ -1,12 +1,11 @@
 name: ci
 
-# docs/design-repos.md §5.2 (jobs), §5.7 (permissions). `lint` and `tests` have bodies.  The jobs
-# that build an image need the kernel package, the root filesystem and the board files, which are
-# in other repositories - private for now, so not readable from here without a deploy key - and stay
-# disabled with `if: ${{ false }}`: a job with no body must not report green, because a green run
-# means the job's stated assertion and nothing more (§5.1 rule 2, §5.6).  The end-to-end run - kernel,
-# root filesystem, image, verify, a boot in QEMU, publishing - is uconsole-r01-rootfs-arch's nightly
-# workflow, which reads this repository.
+# `lint` and `tests` have bodies.  The jobs that build an image need the kernel package, the root
+# filesystem and the board files, which are in other repositories - private for now, so not
+# readable from here without a deploy key - and stay disabled with `if: ${{ false }}`: a job with
+# no body must not report green, because a green run means the job's stated assertion and nothing
+# more.  The end-to-end run - kernel, root filesystem, image, verify, a boot in QEMU, publishing -
+# is uconsole-r01-rootfs-arch's nightly workflow, which reads this repository.
 
 on:
   pull_request:
@@ -15,10 +14,10 @@ on:
   workflow_dispatch:
     inputs:
       kernel_sha256:
-        description: 'sha256 of the linux-uconsole-r01 package to build with (edge E2)'
+        description: 'sha256 of the linux-uconsole-r01 package to build with (input E2)'
         required: false
       rootfs_sha256:
-        description: 'sha256 of the rootfs-arch tarball to build with (edge E3)'
+        description: 'sha256 of the rootfs-arch tarball to build with (input E3)'
         required: false
 
 permissions:
@@ -29,15 +28,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Forbidden tracked paths (§2.6) and no raw card dump (§2.4)
-        # The boot region is committed on purpose, as vendor/boot-region.bin.xz (publish plan D22);
-        # what stays forbidden is a raw dump of a card (backup.bin*), among the §2.6 list.
+      - name: Forbidden tracked paths and no raw card dump
+        # The boot region is committed on purpose, as vendor/boot-region.bin.xz; what stays
+        # forbidden is a raw dump of a card (backup.bin*), among the paths no repository may track.
         run: |
           set -eu
           pattern='(^|/)(pkg|ref|harvest)/|vmlinuz-stock|uc_board\.dtb|backup\.bin|grub\.cfg|extlinux\.conf|Image-5\.4|linux-5\.4|\.ko$|(^|/)lib/modules/|ML-TRIED|ML-OK'
           hits=$(git ls-files | grep -E "$pattern" || true)
           if [ -n "$hits" ]; then
-            echo "::error::forbidden tracked paths (design-repos.md §2.6):"
+            echo "::error::forbidden tracked paths:"
             echo "$hits"
             exit 1
           fi
@@ -63,38 +62,38 @@ jobs:
           tests/write-image-test.sh
 
   e2e:
-    # TODO(R4): fetch the kernel .pkg.tar.zst and the rootfs tarball by sha256 (the dispatch inputs
+    # TODO: fetch the kernel .pkg.tar.zst and the rootfs tarball by sha256 (the dispatch inputs
     # above, or the release assets) and run `make image`; fail if either sha256 does not match.
     if: ${{ false }}
     needs: lint
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'not implemented (R4)'
+      - run: echo 'not implemented'
 
   assert-layout:
-    # TODO(R4): `sfdisk -d` on the built image vs parts/layout.sh; assert the raw 0-32 MiB region is
+    # TODO: `sfdisk -d` on the built image vs parts/layout.sh; assert the raw 0-32 MiB region is
     # empty; assert extlinux.conf is absent on p3; assert boot.scr's embedded md5 matches
-    # `mkimage -l` (§5.2 — the four boot-chain invariants, three of them statically checkable here).
+    # `mkimage -l` (the four boot-chain invariants, three of them statically checkable here).
     if: ${{ false }}
     needs: e2e
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'not implemented (R4)'
+      - run: echo 'not implemented'
 
   qemu-boot:
-    # TODO(R4): boot the built image under QEMU and run `uconsole-selftest --software`; fail on a
+    # TODO: boot the built image under QEMU and run `uconsole-selftest --software`; fail on a
     # non-zero exit.
     if: ${{ false }}
     needs: assert-layout
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'not implemented (R4)'
+      - run: echo 'not implemented'
 
   write-verify:
-    # TODO(R4): scripts/write-card.sh against a loop-backed sparse file, then scripts/verify-card.sh
+    # TODO: scripts/write-card.sh against a loop-backed sparse file, then scripts/verify-card.sh
     # compares sha256 of a read-back; fail when the writer and verifier disagree.
     if: ${{ false }}
     needs: lint
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'not implemented (R4)'
+      - run: echo 'not implemented'

@@ -1,6 +1,6 @@
 # mkimage arguments for parts/boot.cmd, sourced by scripts/make-image.sh.
 #
-# A legacy u-boot script image: -T script -C none -A riscv -O linux, DS3 §3. The load/entry
+# A legacy u-boot script image: -T script -C none -A riscv -O linux. The load/entry
 # addresses are 0 because the header's are not used to place a script (u-boot loads it at
 # ${scriptaddr}); `mkimage -l` is asserted by scripts/verify-image.sh for type/arch/os/name, which is
 # what the loader reads before it agrees to source the file.

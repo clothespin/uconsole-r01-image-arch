@@ -5,18 +5,18 @@
 #   scripts/make-image.sh --check-inputs      # resolve and verify the inputs, build nothing
 #   scripts/make-image.sh --testbed-base DIR  # TESTBED MODE: a local rootfs tree, never a release
 #
-# The image is (kernel package, E2) + (rootfs overlay, E3) + (vendor boot region, D15), laid out by
-# parts/layout.sh and described by the image contract docs/design-image.md (DS3). Nothing is
+# The image is (kernel package, E2) + (rootfs overlay, E3) + (vendor boot region), laid out by
+# parts/layout.sh and described by the image contract. Nothing is
 # compiled here and no input is discovered: each one is declared by sha256 in parts/inputs.sh and a
 # missing or substituted input is FATAL before a byte is written (exit 3), because the failure mode
 # of a wrong input is an image that flashes and never boots.
 #
-# --testbed-base is the one path that is not a release: it lays a rootfs *tree* (the captured card
-# rootfs in the lab tree) into p4 so the chain can be tried on the board before E3's base rootfs
+# --testbed-base is the one path that is not a release: it lays a rootfs *tree* (a card rootfs
+# captured in the lab) into p4 so the chain can be tried on the board before E3's base rootfs
 # tarball exists. The artefact is named TESTBED-…, carries /TESTBED-IMAGE, and prints a banner — a
 # testbed image is never a release and must never be published (README, "Testbed mode").
 #
-# Steps (DS3 §8): inputs -> boot.scr -> dtb -> partition table + boot region -> filesystems ->
+# Steps: inputs -> boot.scr -> dtb -> partition table + boot region -> filesystems ->
 # p3 (boot.scr, kernel, dtb) -> p4 (kernel package, overlay, first-boot units) -> p2 (empty) ->
 # SHA256SUMS + build manifest. scripts/verify-image.sh then re-reads the result off the file.
 set -euo pipefail
@@ -58,8 +58,8 @@ usage() {
 options:
   --kernel-pkg PATH     kernel package, E2 (default: $(input_default_kernel_pkg))
   --overlay-repo PATH   uconsole-r01-board checkout, E3 (default: $(input_default_overlay_repo))
-  --bootloader PATH     vendor boot region, D15 (.bin or .xz; default: $(input_default_bootloader))
-  --no-bootloader       leave bytes 8192..32 MiB zero-filled: DS3 §1's published, redistributable form
+  --bootloader PATH     vendor boot region (.bin or .xz; default: $(input_default_bootloader))
+  --no-bootloader       leave bytes 8192..32 MiB zero-filled: the published, redistributable form
   --rootfs PATH         root filesystem tarball (tar or tar.zst) from uconsole-r01-rootfs-arch,
                         unpacked into p4 before the overlay. With it the vendored package files
                         are not laid in (the tarball has the packages), and a kernel the tarball
@@ -75,7 +75,7 @@ options:
   --dtb-variant board|bt  which device tree from the kernel package (default: board)
   --size-mb N           image size in MiB (default: $IMAGE_SIZE_MB)
   --out DIR             where the .img, SHA256SUMS and build manifest go (default: <repo>/out)
-  --scratch DIR         working space (default: \$HOME/projects/.scratch/r4a — never /tmp)
+  --scratch DIR         working space (default: \${XDG_CACHE_HOME:-\$HOME/.cache}/uconsole-r01-image — never /tmp)
   --check-inputs        resolve and verify the inputs, print the table, build nothing
   -h, --help
 EOF
@@ -91,7 +91,7 @@ built_utc=""
 dtb_variant=board
 size_mb=$IMAGE_SIZE_MB
 out=$repo/out
-scratch=${UC_R01_SCRATCH:-$HOME/projects/.scratch/r4a}
+scratch=${UC_R01_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/uconsole-r01-image}
 check_inputs_only=0
 
 while [ $# -gt 0 ]; do
@@ -113,12 +113,12 @@ while [ $# -gt 0 ]; do
 done
 
 # --- testbed mode: a local rootfs tree, refused unless it is an Arch rootfs ----------------------
-# The point of the mode is to try the chain on the board while E3's base tarball is unpublished, so
-# the only tree it accepts is one of ours: the captured card rootfs from the lab tree (Arch, built
-# by uconsole-r01-arch scripts/provision.sh, docs/03-image-pipeline.md Stage 3). A vendor image's
-# rootfs is Ubuntu with /etc/apt and /etc/init.d; laying one in would produce an image that is not
-# this project's work at all, so it is FATAL before a byte is written.
-testbed_capture="uconsole-r01-arch/export/ — the captured card rootfs (docs/03-image-pipeline.md Stage 3)"
+# The point of the mode was to try the chain on the board before a root filesystem tarball existed, so
+# the only tree it accepts is one of ours: the card rootfs captured in the lab (Arch, built by the
+# lab's provisioning script). A vendor image's rootfs is Ubuntu with /etc/apt and /etc/init.d;
+# laying one in would produce an image that is not this project's work at all, so it is FATAL
+# before a byte is written.
+testbed_capture="the captured card rootfs: an Arch tree copied off a card provisioned in the lab"
 if [ -n "$testbed_base" ]; then
 	[ -z "$rootfs" ] || die "--testbed-base takes a tree and --rootfs takes the release path's tarball (E3); pick one"
 	[ -d "$testbed_base" ] || input_fatal "testbed base tree (--testbed-base)" "$testbed_base" \
@@ -144,8 +144,8 @@ if [ -n "$testbed_base" ]; then
   mode        --testbed-base (a locally captured rootfs tree, not the E3 input)
   base tree   $testbed_base
 
-  Why: E3's base rootfs tarball has no published source yet, so this mode lays a
-  tree we captured off a card into p4 to prove the chain on the board. The base
+  Why: this mode lays a tree we captured off a card into p4, to prove the chain on
+  the board without a provisioned root filesystem. The base
   rootfs is not ours to redistribute, and this image inherits that card's state
   (its root password, its units) — so it proves boot and nothing else.
 
@@ -200,10 +200,10 @@ fi
 # --- 1. inputs, each verified against its pin in parts/inputs.sh --------------------------------
 say "1. inputs (pins: parts/inputs.sh)"
 [ -f "$kernel_pkg" ] || input_fatal "kernel package (E2)" "$kernel_pkg" \
-	"sha256 $INPUT_KERNEL_PKG_SHA256" "uconsole-r01-kernel-arch's R2 release (--kernel-pkg)"
+	"sha256 $INPUT_KERNEL_PKG_SHA256" "uconsole-r01-kernel-arch's release (--kernel-pkg)"
 got=$(sha256sum -- "$kernel_pkg" | cut -d' ' -f1)
 [ "$got" = "$INPUT_KERNEL_PKG_SHA256" ] || input_fatal "kernel package (E2)" "$kernel_pkg" \
-	"sha256 $INPUT_KERNEL_PKG_SHA256 (got $got)" "uconsole-r01-kernel-arch's R2 release (--kernel-pkg)"
+	"sha256 $INPUT_KERNEL_PKG_SHA256 (got $got)" "uconsole-r01-kernel-arch's release (--kernel-pkg)"
 note "kernel package  $(printf '%s' "$got")  $kernel_pkg"
 
 manifest=$overlay_repo/files.sha256
@@ -218,38 +218,38 @@ got=$(sha256sum -- "$manifest" | cut -d' ' -f1)
 note "overlay manifest $(printf '%s' "$got")  $manifest"
 
 if [ "$bootloader_mode" = embed ]; then
-	[ -f "$bootloader" ] || input_fatal "vendor boot region (D15)" "$bootloader" \
+	[ -f "$bootloader" ] || input_fatal "vendor boot region" "$bootloader" \
 		"sha256 $INPUT_BOOTLOADER_SHA256 over $INPUT_BOOTLOADER_LEN uncompressed bytes" \
-		"uconsole-r01-arch pkg/backup.bin.xz, or your own extraction (scripts/extract_bootloader.sh)"
+		"vendor/boot-region.bin.xz in this repository, or your own extraction (scripts/extract_bootloader.sh)"
 	case "$bootloader" in
 		*.xz) container=$(sha256sum -- "$bootloader" | cut -d' ' -f1)
 		      xzcat -- "$bootloader" > "$WORK/boot-region.bin" 2>/dev/null || input_fatal \
-			"vendor boot region (D15)" "$bootloader" \
+			"vendor boot region" "$bootloader" \
 			"a readable .xz of the region (sha256 $INPUT_BOOTLOADER_SHA256)" \
-			"uconsole-r01-arch pkg/backup.bin.xz"
+			"vendor/boot-region.bin.xz in this repository"
 		      note "boot region     $container  $bootloader (.xz container)"
 		      [ "$container" = "$INPUT_BOOTLOADER_XZ_SHA256" ] && \
-			note "                matches the lab tree's recorded container hash (D15 provenance)"
+			note "                matches the recorded hash of the committed vendor/boot-region.bin.xz (provenance)"
 		      ;;
 		*) cp -- "$bootloader" "$WORK/boot-region.bin" ;;
 	esac
 	got_len=$(stat -c %s "$WORK/boot-region.bin")
 	got=$(sha256sum -- "$WORK/boot-region.bin" | cut -d' ' -f1)
-	[ "$got_len" = "$INPUT_BOOTLOADER_LEN" ] || input_fatal "vendor boot region (D15)" "$bootloader" \
+	[ "$got_len" = "$INPUT_BOOTLOADER_LEN" ] || input_fatal "vendor boot region" "$bootloader" \
 		"$INPUT_BOOTLOADER_LEN bytes uncompressed (got $got_len)" \
-		"uconsole-r01-arch pkg/backup.bin.xz, or your own extraction (scripts/extract_bootloader.sh)"
-	[ "$got" = "$INPUT_BOOTLOADER_SHA256" ] || input_fatal "vendor boot region (D15)" "$bootloader" \
+		"vendor/boot-region.bin.xz in this repository, or your own extraction (scripts/extract_bootloader.sh)"
+	[ "$got" = "$INPUT_BOOTLOADER_SHA256" ] || input_fatal "vendor boot region" "$bootloader" \
 		"sha256 $INPUT_BOOTLOADER_SHA256 (got $got)" \
-		"uconsole-r01-arch pkg/backup.bin.xz, or your own extraction (scripts/extract_bootloader.sh)"
+		"vendor/boot-region.bin.xz in this repository, or your own extraction (scripts/extract_bootloader.sh)"
 	# boot0's first instruction is at byte 8192 and the eGON header sits 4 bytes in; a region-shaped
 	# file that is not the vendor boot chain flashes fine and never boots (scripts/extract_bootloader.sh).
 	[ "$(dd if="$WORK/boot-region.bin" bs=1 skip=4 count=8 status=none)" = "eGON.BT0" ] || input_fatal \
-		"vendor boot region (D15)" "$bootloader" \
+		"vendor boot region" "$bootloader" \
 		"the eGON.BT0 header at byte 4 (sha256 $INPUT_BOOTLOADER_SHA256)" \
-		"uconsole-r01-arch pkg/backup.bin.xz"
+		"vendor/boot-region.bin.xz in this repository"
 	note "boot region     $got  $bootloader (raw, $got_len bytes)"
 else
-	note "boot region     zero-filled: bytes $LAYOUT_BOOTLOADER_OFFSET..32MiB left empty (DS3 §1 published form)"
+	note "boot region     zero-filled: bytes $LAYOUT_BOOTLOADER_OFFSET..32MiB left empty (the published form)"
 fi
 
 if [ -n "$rootfs" ]; then
@@ -258,7 +258,7 @@ if [ -n "$rootfs" ]; then
 elif [ -n "$testbed_base" ]; then
 	note "base rootfs     TESTBED: tree $testbed_base laid into p4 before the kernel package and overlay"
 else
-	note "base rootfs     none: p4 = kernel package + overlay only (the E3 tarball is not published yet)"
+	note "base rootfs     none: p4 = kernel package + overlay only (no --rootfs; uconsole-r01-rootfs-arch builds one)"
 fi
 
 if [ "$check_inputs_only" = 1 ]; then
@@ -287,7 +287,7 @@ say "2. boot.scr"
 kernel_ver=$(tar --zstd -tf "$kernel_pkg" | sed -n 's#^usr/lib/modules/\([^/]*\)/vmlinuz$#\1#p')
 [ "$kernel_ver" = "$INPUT_KERNEL_VERSION" ] || input_fatal "kernel package (E2)" "$kernel_pkg" \
 	"usr/lib/modules/$INPUT_KERNEL_VERSION/vmlinuz (found '${kernel_ver:-nothing}')" \
-	"uconsole-r01-kernel-arch's R2 release (--kernel-pkg)"
+	"uconsole-r01-kernel-arch's release (--kernel-pkg)"
 sed -e "s|@KERNEL@|vmlinuz-$kernel_ver|g" -e "s|@DTB@|uconsole-r01.dtb|g" \
 	"$repo/parts/boot.cmd" > "$WORK/boot.cmd"
 mkimage "${MKIMAGE_ARGS[@]}" -d "$WORK/boot.cmd" "$WORK/boot.scr" >/dev/null
@@ -301,7 +301,7 @@ tar --zstd -xf "$kernel_pkg" -C "$WORK/pkg" --exclude=.PKGINFO --exclude=.MTREE 
 	--exclude=.BUILDINFO --exclude=.INSTALL
 dtb_in=$WORK/pkg/usr/lib/modules/$kernel_ver/dtb/allwinner/$dtb_src
 [ -f "$dtb_in" ] || input_fatal "device tree $dtb_src (E2)" "$dtb_in" \
-	"a file in the kernel package" "uconsole-r01-kernel-arch's R2 release (--kernel-pkg)"
+	"a file in the kernel package" "uconsole-r01-kernel-arch's release (--kernel-pkg)"
 cmdline=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$repo/parts/cmdline")
 [ "$(printf '%s\n' "$cmdline" | wc -l)" -le 1 ] || die "parts/cmdline must hold exactly one command line"
 [ -n "$cmdline" ] || die "parts/cmdline is empty"
@@ -381,11 +381,11 @@ PY
 sfdisk -d -- "$img" | sed -n '/^label/p;/ : start=/p' | sed 's/^/   /'
 
 if [ "$bootloader_mode" = embed ]; then
-	say "5. boot region at bytes $LAYOUT_BOOTLOADER_OFFSET..32MiB (D15)"
+	say "5. boot region at bytes $LAYOUT_BOOTLOADER_OFFSET..32MiB"
 	dd if="$WORK/boot-region.bin" of="$img" bs=8192 seek=1 conv=notrunc status=none
 	note "wrote $INPUT_BOOTLOADER_LEN bytes from $bootloader"
 else
-	say "5. boot region left zero-filled (DS3 §1 published form)"
+	say "5. boot region left zero-filled (the published form)"
 fi
 
 # --- 6. staging trees -------------------------------------------------------------------------
@@ -403,14 +403,15 @@ $SUDO install -Dm644 "$WORK/boot.scr" "$WORK/mnt/p3/boot.scr"
 $SUDO install -Dm644 "$WORK/pkg/usr/lib/modules/$kernel_ver/vmlinuz" "$WORK/mnt/p3/vmlinuz-$kernel_ver"
 $SUDO install -Dm644 "$WORK/uconsole-r01.dtb" "$WORK/mnt/p3/uconsole-r01.dtb"
 for extra in config System.map; do
-	# DS3 §2 lists config-<ver> and System.map-<ver> on p3 so a stranger's report is checkable. The
-	# R2 package does not ship them today; copy them if it ever does rather than inventing them.
+	# The image contract lists config-<ver> and System.map-<ver> on p3 so a stranger's report is
+	# checkable. The kernel package does not ship them today; copy them if it ever does rather than
+	# inventing them.
 	if [ -f "$WORK/pkg/usr/lib/modules/$kernel_ver/$extra" ]; then
 		$SUDO install -Dm644 "$WORK/pkg/usr/lib/modules/$kernel_ver/$extra" \
 			"$WORK/mnt/p3/$extra-$kernel_ver"
 		note "$extra-$kernel_ver from the kernel package"
 	else
-		note "$extra not in the kernel package: p3 carries no $extra-$kernel_ver (DS3 §2, R2 gap)"
+		note "$extra not in the kernel package: p3 carries no $extra-$kernel_ver (a gap: the image contract lists it)"
 	fi
 done
 find "$WORK/mnt/p3" -mindepth 1 -maxdepth 1 -printf '   %10s  %f\n'
@@ -456,7 +457,7 @@ fi
 # them: such an image has the kernel and the board files only, and verify-image.sh says what it lacks.
 [ -n "$rootfs" ] || note "no --rootfs: the image carries no userspace beyond the board files"
 $SUDO env TMPDIR="$WORK/tmp" "$overlay_repo/scripts/apply-overlay.sh" "$WORK/mnt/p4" | sed 's/^/   /'
-# DS3 §7: host keys are generated on first boot, never shipped.
+# Host keys are generated on first boot, never shipped.
 $SUDO rm -f "$WORK/mnt/p4"/etc/ssh/ssh_host_*
 # The root directory of the captured tree is owned by "cpi" (the vendor image's user), which makes
 # systemd-tmpfiles refuse path canonicalisation ("unsafe path transition / (owned by cpi)"). Measured
@@ -480,7 +481,7 @@ $SUDO find "$WORK/mnt/p4/etc/systemd/system" -name 'devterm-r01-dispfd-daemon.se
 for f in regulatory.db regulatory.db.p7s; do
 	$SUDO install -Dm644 "$repo/firmware/$f" "$WORK/mnt/p4/usr/lib/firmware/$f"
 done
-# The §4 first-boot machine plus the selftest unit: this repo's own content, installed after the
+# The first-boot machine plus the selftest unit: this repo's own content, installed after the
 # overlay so nothing of the overlay's can shadow it.
 $SUDO install -Dm755 "$repo/parts/firstboot/uconsole-grow-rootfs" \
 	"$WORK/mnt/p4/usr/local/lib/uconsole-r01/uconsole-grow-rootfs"
@@ -493,27 +494,27 @@ $SUDO install -Dm644 "$repo/parts/firstboot/uconsole-firstboot.service" \
 $SUDO install -Dm644 "$repo/parts/selftest/uconsole-selftest.service" \
 	"$WORK/mnt/p4/etc/systemd/system/uconsole-selftest.service"
 note "firstboot units in p4: $(ls "$WORK/mnt/p4/etc/systemd/system" 2>/dev/null | tr '\n' ' ')"
-# DS3 §5 row `kernel`: the version the image was built against, readable without uname.
+# For the selftest's `kernel` row: the version the image was built against, readable without uname.
 $SUDO mkdir -p "$WORK/mnt/p4/usr/lib/uconsole-r01"
 printf '%s\n' "$kernel_ver" | $SUDO tee "$WORK/mnt/p4/usr/lib/uconsole-r01/kernel-version" >/dev/null
 $SUDO chmod 644 "$WORK/mnt/p4/usr/lib/uconsole-r01/kernel-version"
 
 # The telnet remote shell is stripped out of whatever tree p4 was built on, and then asserted gone.
 # It is in the captured card rootfs with telnetd.service enabled (busybox `telnetd -F -p 2323 -l
-# /bin/login`), which is an unauthenticated root shell — reaching port 2323 was equivalent to root
-# (uconsole-r01-arch docs/07-traps.md #98). The device lost it by hand on 2026-11-21; an image built
-# from a tree that still enables it would put it back on the network, so this is a gate, not a note.
+# /bin/login`), which is an unauthenticated root shell — reaching port 2323 was equivalent to root.
+# The device lost it by hand on 2026-11-21; an image built from a tree that still enables it would
+# put it back on the network, so this is a gate, not a note.
 # parts/units.sh's units_telnet_enablement() is the same lookup verify-image.sh judges p4 with.
 telnet_links=$(units_telnet_enablement "$WORK/mnt/p4")
 if [ -n "$telnet_links" ]; then
 	while read -r link; do
 		[ -n "$link" ] || continue
 		$SUDO rm -f -- "$link"
-		note "removed ${link#"$WORK/mnt/p4"} (telnet is never enabled: docs/07-traps.md #98)"
+		note "removed ${link#"$WORK/mnt/p4"} (telnet is never enabled)"
 	done <<< "$telnet_links"
 fi
 telnet_left=$(units_telnet_enablement "$WORK/mnt/p4")
-[ -z "$telnet_left" ] || die "a telnet unit is still enabled in the image (docs/07-traps.md #98): $telnet_left"
+[ -z "$telnet_left" ] || die "a telnet unit is still enabled in the image: $telnet_left"
 note "telnet not enabled: no $R01_UNITS_TELNET_GLOB enablement symlink left in p4"
 
 # serial-getty@ttyS0 has no UART behind it on this board (the console is the USB gadget,
@@ -556,14 +557,14 @@ for spec in $R01_UNITS_ENABLED; do
 	done
 	note "enabled $unit -> ${targets} ($link)"
 done
-# D20 is a gate, not a note: a symlink to any installed-and-off unit stops the build here.
+# Off by default is a gate, not a note: a symlink to any installed-and-off unit stops the build here.
 for unit in $R01_UNITS_NEVER_ENABLED; do
 	found=$($SUDO find "$WORK/mnt/p4/etc/systemd/system" -mindepth 2 \
 		\( -path '*.wants/*' -o -path '*.requires/*' -o -path '*.upholds/*' \) \
 		-name "$unit" 2>/dev/null)
-	[ -z "$found" ] || die "$unit is enabled in the image (D20 / DS3 §5 quiescence): $found"
+	[ -z "$found" ] || die "$unit is enabled in the image (installed-and-off units must stay off): $found"
 done
-note "not enabled:$(printf '%s' "$R01_UNITS_NEVER_ENABLED" | tr -s ' \n' ' ' | sed 's/ $//')  (D20 — 4G/GNSS/battery/selftest stay off until r01-4g-on)"
+note "not enabled:$(printf '%s' "$R01_UNITS_NEVER_ENABLED" | tr -s ' \n' ' ' | sed 's/ $//')  (4G/GNSS/battery/selftest stay off until r01-4g-on)"
 
 # systemd-networkd-wait-online is wrong for a portable device: boot must not wait for a link that
 # may not exist (operator, 2026-11-23: "don't wait for online at all, this is a portable device").
@@ -591,21 +592,21 @@ kernel       $kernel_ver (E2, pinned)
 
 Why this is not a release: the base rootfs in p4 was captured off a card in the lab, not built from
 a published source. It is not ours to redistribute, and it carries that card's own state
-(the root password, the units it had enabled). The release build lays E3's base rootfs tarball into
-p4 instead; this image exists only to prove the boot chain on hardware.
+(the root password, the units it had enabled). The release build lays a provisioned root filesystem
+tarball (--rootfs) into p4 instead; this image exists only to prove the boot chain on hardware.
 EOF
 	$SUDO chmod 644 "$WORK/mnt/p4/TESTBED-IMAGE"
 	note "marker /TESTBED-IMAGE written ($built_utc)"
 fi
 
 # --- 9. p2 stays empty ------------------------------------------------------------------------
-say "9. p2 left empty (a marker channel, not storage; DS3 §2)"
+say "9. p2 left empty (a marker channel, not storage)"
 count=$($SUDO find "$WORK/mnt/p2" -mindepth 1 | wc -l)
 [ "$count" = 0 ] || die "p2 has $count entries; it must ship empty"
 note "0 entries"
 
 # --- 10. filesystems from the staged trees ----------------------------------------------------
-say "10. filesystems (p2 vfat, p3 ext4, p4 ext4; DS3 §1), from the staged trees"
+say "10. filesystems (p2 vfat, p3 ext4, p4 ext4), from the staged trees"
 # Extended attributes.  mke2fs writes an entry's attributes in the order the staging filesystem
 # lists them, and that order is the filesystem's own business: an entry with more than one is not
 # reproducible.  Seen 2026-11-28: a build on the host and one in the container stored
@@ -676,7 +677,7 @@ for p in 3 4; do
 	note "p$p features: $feat"
 	case " $feat " in
 		*" orphan_file "*|*" metadata_csum_seed "*|*" bigtime "*|*" encrypt "*|*" casefold "*|*" verity "*)
-			die "mkfs produced a feature the vendor u-boot / 5.4 recovery kernel cannot read (DS3 §1)" ;;
+			die "mkfs produced a feature the vendor u-boot / 5.4 recovery kernel cannot read" ;;
 	esac
 done
 # Into the image at each partition's start; runs of zeros are skipped, so the image stays sparse.
@@ -720,7 +721,7 @@ mf_path() {
 	esac
 }
 {
-	echo "# build manifest — every input of $(basename "$img"), by sha256 (design-repos.md §3.2, DS3 §8)"
+	echo "# build manifest — every input of $(basename "$img"), by sha256"
 	echo "image            $(basename "$img")"
 	echo "image sha256     $img_sha"
 	echo "image bytes      $img_size ($size_mb MiB sparse)"
@@ -741,7 +742,7 @@ mf_path() {
 	if [ "$bootloader_mode" = embed ]; then
 		echo "boot region      $INPUT_BOOTLOADER_SHA256  $(mf_path "$bootloader") (embedded at byte $LAYOUT_BOOTLOADER_OFFSET)"
 	else
-		echo "boot region      zero-filled (no bootloader embedded; DS3 §1 published form)"
+		echo "boot region      zero-filled (no bootloader embedded; the published form)"
 	fi
 	echo "dtb variant      $dtb_variant ($dtb_src)"
 	echo "dtb sha256       $(sha256sum -- "$WORK/uconsole-r01.dtb" | cut -d' ' -f1)"

@@ -1,5 +1,5 @@
-# Unit enablement, in one place — the image contract's §4 first-boot machine and decision D20
-# ("4G stays default-off"). Sourced by scripts/make-image.sh (which creates the symlinks) and by
+# Unit enablement, in one place — the image contract's first-boot machine, and 4G stays off by
+# default. Sourced by scripts/make-image.sh (which creates the symlinks) and by
 # scripts/verify-image.sh (which re-reads them out of the built file), so the documented state and
 # the built state cannot drift apart in two files.
 #
@@ -11,16 +11,16 @@
 # <unit>:<wants/requires dir>[:<dir>...] — the units this repo installs and enables. Units that a
 # base rootfs or the overlay enables by itself (sshd, iwd, systemd-networkd, systemd-timesyncd) are
 # not listed: their enablement is that tree's, and verify-image.sh reports it as SKIP when it is
-# absent. uconsole-firstboot.service has no target in DS3 §4 row 3; multi-user is the first point
-# at which p2 is mountable and sshd is already up, which is all the row needs.
+# absent. uconsole-firstboot.service has no target in the image contract; multi-user is the first
+# point at which p2 is mountable and sshd is already up, which is all it needs.
 # The USB gadget console (ttyGS0) is the recovery path when neither the network nor
 # the display is up: measured 2026-11-23 on the first r01.2 card, which booted with a
 # dead wlan0 and no way in, because the capture carried serial-getty@ttyS0 and
-# getty@tty1 but not ttyGS0.  DS3 §4 row 3 names tty1; this adds the gadget.
+# getty@tty1 but not ttyGS0.  The image contract names tty1; this adds the gadget.
 # (Comments must stay outside the quoted list: the parser reads every non-empty line
 # as `unit:dirs`, so a comment inside it becomes a unit named after each word.)
 #
-# getty@tty2 is a second text login beside tty1's (Ctrl+Alt+F2); the panel console is the kernel's (D33).
+# getty@tty2 is a second text login beside tty1's (Ctrl+Alt+F2); the panel console is the kernel's.
 R01_UNITS_ENABLED='
 uconsole-grow-rootfs.service:sysinit.target.wants
 uconsole-firstboot.service:multi-user.target.wants
@@ -28,8 +28,8 @@ serial-getty@ttyGS0.service:getty.target.wants
 getty@tty2.service:getty.target.wants
 '
 
-# Installed-and-off. Every 4G/GNSS/battery unit the lab disables (DS3 §4, the list in
-# scripts/provision.sh), plus the target itself and the selftest (DS3 §5: "not enabled by default").
+# Installed-and-off. Every 4G/GNSS/battery unit the lab disables (the list in the lab's provisioning
+# script), plus the target itself and the selftest (not enabled by default).
 # The user turns 4G on with r01-4g-on; nothing in the image does.  clatd.service was here until the
 # modem moved to RNDIS firmware: with 1e0e:9011 the module NATs and the host runs no CLAT, so the
 # unit is no longer shipped rather than shipped-and-off.
@@ -53,7 +53,7 @@ uconsole-selftest.service
 # units above because this repo does not install it — the captured card rootfs does, and so would any
 # base rootfs that came off a card provisioned before 2026-11-21. `busybox telnetd -F -p 2323 -l
 # /bin/login` needs no credentials: reaching port 2323 was equivalent to root
-# (uconsole-r01-arch docs/07-traps.md #98; removed from the device by hand). Matched as a family so a
+# (removed from the device by hand). Matched as a family so a
 # telnet.socket or a differently named telnet unit is covered too.
 R01_UNITS_TELNET_GLOB='telnet*'
 

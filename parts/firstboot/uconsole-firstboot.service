@@ -1,6 +1,6 @@
 [Unit]
-# DS3 §4 row 3. After the root filesystem is full size (row 1) and after local-fs, because it
-# mounts p2; before sshd so an authorized_keys left on p2 is in place for the first connection.
+# After the root filesystem is full size (uconsole-grow-rootfs.service) and after local-fs, because
+# it mounts p2; before sshd so an authorized_keys left on p2 is in place for the first connection.
 Description=uConsole R-01 first-boot setup (p2 keys, hostname, timezone)
 DefaultDependencies=no
 After=local-fs.target uconsole-grow-rootfs.service
