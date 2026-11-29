@@ -32,7 +32,7 @@ lab's acceptance tests on 2026-11-28.
 
 | label | input | pin (this build) |
 |---|---|---|
-| E2 | `linux-uconsole-r01-7.3.5.r01.5-1-riscv64.pkg.tar.zst` (the reproducible build of `uconsole-r01-kernel-arch` f7a2b4e) | `7665c5985649eba22f84180627c291b173dbaecac9bbca1e6ab44d14d5832204` |
+| E2 | `linux-uconsole-r01-7.3.5.r01.5-1-riscv64.pkg.tar.zst` (the reproducible build of `uconsole-r01-kernel-arch` 03ab033) | `899b645ab7a8e3c74dda171a13b2d6c4cca3cc08ca3e2c307000c97d6ca6d52c` |
 | E3 | `uconsole-r01-board`'s `files.sha256` (99 entries) | `357420c6b2ea7a3418e8254e9d3dc097e5ed4f4200acc68f52c069f753439ab4` |
 | - | the vendor boot region (`vendor/boot-region.bin.xz` in this repository) | raw `2eb83d92e9fe14654dca7ae0ac3dd1d90a90c0d391ccf60e5b1ef877a100f44e` (33546240 B) |
 
