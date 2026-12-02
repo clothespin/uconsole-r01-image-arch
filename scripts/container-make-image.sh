@@ -28,7 +28,7 @@ else
 	mkdir -p "$dbs" && cp /var/lib/pacman/sync/core.db /var/lib/pacman/sync/extra.db "$dbs/"
 fi
 retry pacman -Suu --noconfirm >/dev/null
-retry pacman -S --noconfirm --needed dosfstools e2fsprogs uboot-tools dtc python zstd xz tar \
+retry pacman -S --noconfirm --needed dosfstools mtools e2fsprogs uboot-tools dtc python zstd xz tar \
 	util-linux findutils coreutils diffutils >/dev/null
 echo "container-make-image: Arch archive $ARCH_ARCHIVE_DATE; $(mke2fs -V 2>&1 | head -1); $(mkfs.fat --help 2>&1 | grep -m1 '^mkfs.fat'); $(mkimage -V | head -1)"
 

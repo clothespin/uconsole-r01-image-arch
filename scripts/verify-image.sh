@@ -346,13 +346,22 @@ stray=$(layout_p3_unexpected "$p3" "$kv")
 if [ -z "$stray" ]; then row PASS p3-only-contract-files "boot.scr, vmlinuz-$kv, uconsole-r01.dtb$( [ -f "$p3/uconsole-r01-good.dtb" ] && printf ', uconsole-r01-good.dtb')"
 else row FAIL p3-only-contract-files "unexpected: $(printf '%s' "$stray" | tr '\n' ' ')"; fi
 
-# --- 6. p2 ships empty -------------------------------------------------------------------------
+# --- 6. p2 ships uconsole.txt and nothing else -------------------------------------------------
+# The boot loader's marker channel, and the user's settings file (publish plan D43): the board
+# files' template, which sets nothing, so a fresh card is all defaults.
 if $SUDO mount -o ro "${L}p2" "$WORK/mnt/p2" 2>/dev/null; then
-	n=$($SUDO find "$WORK/mnt/p2" -mindepth 1 | wc -l)
-	if [ "$n" = 0 ]; then row PASS p2-empty "0 entries (marker channel, not storage)"; else row FAIL p2-empty "$n entries"; fi
+	entries=$($SUDO find "$WORK/mnt/p2" -mindepth 1 -printf '%P\n' | sort | tr '\n' ' ')
+	tpl=$overlay_repo/overlay/usr/share/uconsole-r01/uconsole.txt
+	if [ "$entries" != "uconsole.txt " ]; then
+		row FAIL p2-contents "expected uconsole.txt alone, found: ${entries:-nothing}"
+	elif ! $SUDO cmp -s "$WORK/mnt/p2/uconsole.txt" "$tpl"; then
+		row FAIL p2-contents "uconsole.txt differs from the board files' template ($tpl)"
+	else
+		row PASS p2-contents "uconsole.txt alone, identical to the board files' template ($(stat -c %s "$tpl") bytes, sets nothing: $(grep -c -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$tpl") active lines)"
+	fi
 	$SUDO umount "$WORK/mnt/p2"
 else
-	row SKIP p2-empty "p2 did not mount read-only"
+	row SKIP p2-contents "p2 did not mount read-only"
 fi
 
 # --- 7. p4: the kernel package, file by file (hash, not eyeball) --------------------------------
@@ -449,6 +458,30 @@ if [ -f "$vc" ]; then
 else
 	row FAIL vconsole-font "p4/etc/vconsole.conf missing: the console falls back to the kernel's built-in font"
 	row FAIL vconsole-unimap "p4/etc/vconsole.conf missing: no unimap, so every non-ASCII glyph renders as an inverted ?"
+fi
+# tty1's owner is decided at every boot by the board's console generator, from console= in
+# uconsole.txt (publish plan D43): nothing in /etc may enable one, because an enable there wins over
+# the file and, with console=kmscon, would give tty1 two owners.
+gen=$p4/usr/lib/systemd/system-generators/uconsole-console-generator
+tty1=$(for u in getty@tty1.service kmsconvt@tty1.service; do
+	[ -L "$p4/etc/systemd/system/getty.target.wants/$u" ] || [ -e "$p4/etc/systemd/system/getty.target.wants/$u" ] && printf '%s ' "$u"
+done)
+if [ ! -x "$gen" ]; then row FAIL tty1-from-uconsole-txt "the console generator is missing from p4"
+elif [ -n "$tty1" ]; then row FAIL tty1-from-uconsole-txt "enabled in /etc, which would win over uconsole.txt: $tty1"
+else row PASS tty1-from-uconsole-txt "nothing in /etc enables a login on tty1; the console generator decides it at boot"; fi
+# console=kmscon needs kmscon, the font its configuration names and mtools (which reads p2 before
+# anything is mounted): all from the base, so an image without one cannot answer.
+if [ "$has_base" = 1 ]; then
+	miss=""
+	for f in usr/bin/kmscon usr/lib/systemd/system/kmsconvt@.service etc/kmscon/kmscon.conf usr/bin/mtype; do
+		[ -e "$p4/$f" ] || miss="$miss $f"
+	done
+	font=$(find "$p4/usr/share/fonts" -name 'CommitMonoNerdFontMono-Regular.*' -print -quit 2>/dev/null)
+	[ -n "$font" ] || miss="$miss CommitMonoNerdFontMono-Regular"
+	if [ -z "$miss" ]; then row PASS console-kmscon-option "kmscon, kmsconvt@.service, /etc/kmscon/kmscon.conf, ${font##*/} and mtype present (console=kmscon works offline)"
+	else row FAIL console-kmscon-option "missing:$miss"; fi
+else
+	row SKIP console-kmscon-option "no base rootfs in p4"
 fi
 # tty1 must ask for a login: an autologin drop-in is a lab convenience that has been on a card.
 auto=$($SUDO grep -rl -i -e '--autologin' "$p4/etc/systemd/system" 2>/dev/null | sed "s|^$p4||" | tr '\n' ' ')

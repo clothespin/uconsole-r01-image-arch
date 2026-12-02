@@ -5,6 +5,17 @@ section names the kernel package (E2) and rootfs tarball (E3) it was built from,
 
 ## Unreleased
 
+### uconsole.txt on p2, and the kmscon console as an option (2026-12-02)
+
+p2 is no longer empty: it carries `uconsole.txt`, the board repository's settings template, which
+sets nothing (publish plan D43). `console=kmscon` there puts kmscon on tty1 at the next boot;
+`hostname=` and `timezone=` are read by the first-boot service, which still reads
+`r01-firstboot.conf` too. `verify-image.sh`: `p2-empty` is now `p2-contents` (uconsole.txt alone,
+identical to the template), and `tty1-from-uconsole-txt` (no login on tty1 enabled in /etc, the
+console generator present) and `console-kmscon-option` (kmscon, its unit, its configuration, the
+CommitMono font and mtype) are new. `tests/qemu-boot.py` takes `--set NAME=VALUE` and `--display`
+and checks who owns tty1. The build container installs mtools.
+
 ### Reproducible: the same commits give the same image (2026-11-28)
 
 The image is built from staged trees with `mke2fs -d` and `mkfs.fat --invariant`, with pinned

@@ -2,7 +2,7 @@
 """Boot a built image in QEMU's `virt` machine and report what the system says about itself.
 
     tests/qemu-boot.py IMAGE --kernel-pkg PKG [--login USER:PASSWORD --new-password P]
-                       [--timeout SECONDS] [--log FILE]
+                       [--timeout SECONDS] [--log FILE] [--set NAME=VALUE ...] [--display]
 
 What this is: the image's own kernel (taken from the pinned package, the same file p3 carries) and
 the image's own root filesystem, started on an emulated machine with a virtio disk and a serial
@@ -13,11 +13,20 @@ system then reports: its state, failed units, host keys, the kernel pacman knows
 What it is not: the board. There is no panel, no AP6256, no modem, no AXP228 here, so nothing
 about those is tested, and a unit that needs them may fail here and work there (or the reverse).
 
-The image is opened with -snapshot: nothing this boot does is written to the file.
+The image is opened with -snapshot: nothing this boot does is written to the file. --set adds
+NAME=VALUE lines to uconsole.txt on p2 of a sparse copy of the image (mtools; the original is not
+touched), as a user would with the card in a reader - `--set console=kmscon` boots the kmscon
+option. --display gives the machine a virtio-gpu, the display kmscon needs; without one there is
+only the serial console. With --login, the row `tty1-owner` checks that the screen's login is the
+one uconsole.txt asks for: kmsconvt@tty1 for console=kmscon, getty@tty1 otherwise.  kmscon runs
+with no display too (measured 2026-12-02: active, a login under it, nothing drawn), so the display
+decides only whether kmscon has something to draw on; with both, `kmscon-on-display` checks that
+kmscon holds the DRM device.
 
 Exit 0 when every row passes; rows that only inform are marked INFO.
 """
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -38,7 +47,14 @@ def main():
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--log")
     ap.add_argument("--partuuid", default="52303141-04")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                    help="add a line to uconsole.txt on p2 (of a copy of the image)")
+    ap.add_argument("--display", action="store_true", help="add a virtio-gpu display")
     a = ap.parse_args()
+    for kv in a.set:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+=[^\n]*", kv):
+            sys.exit(f"qemu-boot: --set {kv!r} is not NAME=VALUE")
+    settings = {kv.split("=", 1)[0].lower(): kv.split("=", 1)[1] for kv in a.set}
 
     results = []
 
@@ -57,11 +73,36 @@ def main():
         subprocess.run(["tar", "--zstd", "-xOf", a.kernel_pkg, vm[0]], stdout=f, check=True)
     release = vm[0].split("/")[3]
 
+    image = a.image
+    if a.set:
+        # A sparse copy with the lines appended to p2's uconsole.txt; p2's offset from the image's
+        # own partition table.
+        image = os.path.join(work, "image.img")
+        subprocess.run(["cp", "--sparse=always", a.image, image], check=True)
+        table = json.loads(subprocess.run(["sfdisk", "-J", image], capture_output=True, text=True, check=True).stdout)
+        p2 = [p for p in table["partitiontable"]["partitions"] if re.search(r"[^0-9]2$", p["node"])]
+        if len(p2) != 1:
+            sys.exit("qemu-boot: no partition 2 in the image's table")
+        fat = f"{image}@@{p2[0]['start'] * 512}"
+        env = dict(os.environ, MTOOLS_SKIP_CHECK="1")
+        old = subprocess.run(["mtype", "-i", fat, "::/uconsole.txt"], capture_output=True, text=True, env=env).stdout
+        txt = os.path.join(work, "uconsole.txt")
+        with open(txt, "w") as f:
+            f.write(old + ("" if old.endswith("\n") or not old else "\n") + "".join(kv + "\n" for kv in a.set))
+        subprocess.run(["mcopy", "-o", "-i", fat, txt, "::/uconsole.txt"], check=True, env=env)
+        os.remove(txt)
+        row("INFO", "uconsole-txt", "added to p2 of a copy: " + ", ".join(a.set))
+
     cmdline = f"root=PARTUUID={a.partuuid} rootwait rw console=ttyS0 earlycon=sbi loglevel=4 net.ifnames=0"
     args = ["-M", "virt", "-m", "1024", "-smp", "1", "-nographic", "-no-reboot", "-snapshot",
             "-kernel", kernel, "-append", cmdline,
-            "-drive", f"if=none,id=hd0,format=raw,file={a.image}", "-device", "virtio-blk-device,drive=hd0",
+            "-drive", f"if=none,id=hd0,format=raw,file={image}", "-device", "virtio-blk-device,drive=hd0",
             "-netdev", "user,id=n0", "-device", "virtio-net-device,netdev=n0"]
+    if a.display:
+        # virt's virtio-mmio transports are legacy unless told otherwise, and Linux's virtio-gpu
+        # binds only to a virtio 1.0 device: with the default the module loaded and bound nothing,
+        # silently, and there was no /dev/dri (2026-12-02).
+        args += ["-global", "virtio-mmio.force-legacy=false", "-device", "virtio-gpu-device"]
     log = open(a.log, "w") if a.log else None
     t0 = time.time()
     child = pexpect.spawn("qemu-system-riscv64", args, timeout=a.timeout, encoding="utf-8", codec_errors="replace")
@@ -135,6 +176,25 @@ def main():
             acls = run("python3 -c \"import os; print(' '.join(sorted(os.listxattr('/var/log/journal'))) or 'none')\"")
             row("PASS" if "system.posix_acl_access" in acls and "system.posix_acl_default" in acls else "FAIL",
                 "journal-acls-at-boot", f"/var/log/journal after boot: {acls}")
+            # The screen's login, as uconsole.txt asks (the board's uconsole-console-generator).
+            want = "kmsconvt@tty1" if settings.get("console") == "kmscon" else "getty@tty1"
+            owners = run("for u in getty@tty1 kmsconvt@tty1; do printf '%s=%s ' $u $(systemctl is-active $u.service); done").strip()
+            active_owners = [w.split("=")[0] for w in owners.split() if w.endswith("=active")]
+            row("PASS" if active_owners == [want] else "FAIL", "tty1-owner",
+                f"{owners} (want {want} alone: console={settings.get('console', 'kernel (default)')}, {'a' if a.display else 'no'} display)")
+            gen = run("{ dmesg; journalctl -b -o cat; } 2>/dev/null | grep -m2 'uconsole-console-generator' | tr '\\n' ';'")
+            row("INFO", "console-generator", gen or "no line in dmesg or the journal")
+            row("INFO", "generator-output", run("ls /run/systemd/generator/getty.target.wants/ 2>&1 | tr '\\n' ' '"))
+            if a.display:
+                row("INFO", "display", run("ls /dev/dri/ 2>&1 | tr '\\n' ' '; echo; for d in /sys/bus/virtio/devices/*; do printf '%s:%s:%s ' ${d##*/} $(cat $d/device) $(basename $(readlink -f $d/driver 2>/dev/null) 2>/dev/null); done; echo; lsmod | grep -i -E '^virtio_gpu|^drm_shmem' | cut -c1-40 | tr '\\n' ' '; echo; dmesg | grep -i -m4 -E 'virtio.?gpu|\\[drm\\]|modeset' | cut -c1-120").replace("\n", " | "))
+            if settings.get("console") == "kmscon" and a.display:
+                # kmscon starts before virtio-gpu has probed (28 s in, measured) and takes the display
+                # when it appears: driving it means holding the DRM device open.
+                dri = run("for p in $(pidof kmscon); do ls -l /proc/$p/fd 2>/dev/null; done | grep -c ' -> /dev/dri/' || true")
+                row("PASS" if dri.isdigit() and int(dri) > 0 else "FAIL", "kmscon-on-display",
+                    f"kmscon holds {dri} open file(s) on /dev/dri (the virtio-gpu display)")
+            if settings.get("console") == "kmscon":
+                row("INFO", "kmscon", run("systemctl status --no-pager -n 4 kmsconvt@tty1.service 2>&1 | tail -6 | cut -c1-140 | tr '\\n' ';'"))
             row("INFO", "time-to-here", f"{time.time() - t0:.0f} s since power-on")
             child.sendline("poweroff")
             child.expect(pexpect.EOF, timeout=180)
@@ -148,6 +208,8 @@ def main():
         if child.isalive():
             child.terminate(force=True)
         try:
+            if image != a.image:
+                os.remove(image)
             os.remove(kernel); os.rmdir(work)
         except OSError:
             pass

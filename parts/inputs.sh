@@ -28,9 +28,9 @@ INPUT_KERNEL_PKG_SHA256=${UC_R01_KERNEL_PKG_SHA256:-0bfb68e167b6537c933d2f53ed06
 # is its shipped-file manifest: files.sha256 is what `apply-overlay.sh` verifies before writing,
 # and its own hash is what ties this build to one version of that tree. The Arch root filesystem
 # tarball (--rootfs) is built by uconsole-r01-rootfs-arch, which pins the same manifest.
-# Pinned: uconsole-r01-board 1197ed5 (2026-11-28), 99 entries: the firmware's licence texts are
-# installed with it now.
-INPUT_OVERLAY_MANIFEST_SHA256=357420c6b2ea7a3418e8254e9d3dc097e5ed4f4200acc68f52c069f753439ab4
+# Pinned: uconsole-r01-board 8ec2c14 (2026-12-02), 104 entries: uconsole.txt (which also goes on p2),
+# its reader, the console generator, uconsole-config and kmscon's configuration.
+INPUT_OVERLAY_MANIFEST_SHA256=044c5fffb6477030054bf227f9ed986eafa106991659e7ccf839f9f514b328e3
 
 # The vendor boot region, bytes 8192..32 MiB of a ClockworkPi uConsole image: boot0 + a boot
 # pkg with an OpenSBI fork and U-Boot 2022.01. Committed in this repository as

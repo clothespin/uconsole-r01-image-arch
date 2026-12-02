@@ -16,7 +16,10 @@
 # The USB gadget console (ttyGS0) is the recovery path when neither the network nor
 # the display is up: measured 2026-11-23 on the first r01.2 card, which booted with a
 # dead wlan0 and no way in, because the capture carried serial-getty@ttyS0 and
-# getty@tty1 but not ttyGS0.  The image contract names tty1; this adds the gadget.
+# getty@tty1 but not ttyGS0.  The image contract names tty1; this adds the gadget.  tty1's own
+# login is enabled by nothing in /etc since 2026-12-02: the board's console generator wants getty@tty1
+# or kmsconvt@tty1 at every boot, from console= in uconsole.txt on p2 (verify-image.sh row
+# tty1-from-uconsole-txt).
 # (Comments must stay outside the quoted list: the parser reads every non-empty line
 # as `unit:dirs`, so a comment inside it becomes a unit named after each word.)
 #

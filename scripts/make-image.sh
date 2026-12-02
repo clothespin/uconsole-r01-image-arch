@@ -17,7 +17,7 @@
 # testbed image is never a release and must never be published (README, "Testbed mode").
 #
 # Steps: inputs -> boot.scr -> dtb -> partition table + boot region -> filesystems ->
-# p3 (boot.scr, kernel, dtb) -> p4 (kernel package, overlay, first-boot units) -> p2 (empty) ->
+# p3 (boot.scr, kernel, dtb) -> p4 (kernel package, overlay, first-boot units) -> p2 (uconsole.txt) ->
 # SHA256SUMS + build manifest. scripts/verify-image.sh then re-reads the result off the file.
 set -euo pipefail
 
@@ -599,11 +599,20 @@ EOF
 	note "marker /TESTBED-IMAGE written ($built_utc)"
 fi
 
-# --- 9. p2 stays empty ------------------------------------------------------------------------
-say "9. p2 left empty (a marker channel, not storage)"
+# --- 9. p2: uconsole.txt and nothing else -----------------------------------------------------
+# p2 is the boot loader's marker channel and the one partition any computer can open, so it carries
+# the user's settings file (publish plan D43): the board repository's template, which sets nothing.
+# Copied in after mkfs.vfat below, with mtools - no loop device, no mount - and dated to the source
+# date, so the partition stays byte-for-byte reproducible.
+say "9. p2: uconsole.txt from the board files (every setting commented out)"
 count=$($SUDO find "$WORK/mnt/p2" -mindepth 1 | wc -l)
-[ "$count" = 0 ] || die "p2 has $count entries; it must ship empty"
-note "0 entries"
+[ "$count" = 0 ] || die "p2's staging tree has $count entries; only uconsole.txt goes on p2"
+p2_txt=$overlay_repo/overlay/usr/share/uconsole-r01/uconsole.txt
+[ -f "$p2_txt" ] || die "the board files have no overlay/usr/share/uconsole-r01/uconsole.txt for p2"
+command -v mcopy >/dev/null || die "mcopy (mtools) is needed to put uconsole.txt on p2"
+cp -- "$p2_txt" "$WORK/uconsole.txt"
+touch -d "@$SOURCE_DATE_EPOCH" "$WORK/uconsole.txt"
+note "uconsole.txt, $(stat -c %s "$WORK/uconsole.txt") bytes, sha256 $(sha256sum < "$WORK/uconsole.txt" | cut -d' ' -f1)"
 
 # --- 10. filesystems from the staged trees ----------------------------------------------------
 say "10. filesystems (p2 vfat, p3 ext4, p4 ext4), from the staged trees"
@@ -660,6 +669,9 @@ $SUDO find "$WORK/mnt/p3" "$WORK/mnt/p4" -depth -exec touch -h -a -d "@$SOURCE_D
 truncate -s $(( LAYOUT_P2_SECTORS * 512 )) "$WORK/p2.img"
 # --invariant: no random serial, no clock; -h: the partition's start, as on the card.
 $SUDO mkfs.vfat --invariant -h "$LAYOUT_P2_START" -n "$LAYOUT_P2_LABEL" -i "$LAYOUT_P2_FAT_ID" "$WORK/p2.img" >/dev/null
+# -m keeps the file's (source) date; TZ=UTC because FAT stores local time.  Measured 2026-12-02:
+# two builds three seconds apart give the same p2 bytes.
+$SUDO env TZ=UTC MTOOLS_SKIP_CHECK=1 mcopy -m -i "$WORK/p2.img" "$WORK/uconsole.txt" ::/uconsole.txt
 truncate -s $(( LAYOUT_P3_SECTORS * 512 )) "$WORK/p3.img"
 truncate -s $(( p4_sectors * 512 )) "$WORK/p4.img"
 # $LAYOUT_EXT4_COMPAT is a flag list, so it is deliberately unquoted here (SC2086).  sudo drops the

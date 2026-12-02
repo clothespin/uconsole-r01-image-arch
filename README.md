@@ -39,7 +39,7 @@ lab's acceptance tests on 2026-11-28.
 | label | input | pin (this build) |
 |---|---|---|
 | E2 | `linux-uconsole-r01-7.3.5.r01.5-1-riscv64.pkg.tar.zst` (the reproducible build of `uconsole-r01-kernel-arch` 03ab033) | `899b645ab7a8e3c74dda171a13b2d6c4cca3cc08ca3e2c307000c97d6ca6d52c` |
-| E3 | `uconsole-r01-board`'s `files.sha256` (99 entries) | `357420c6b2ea7a3418e8254e9d3dc097e5ed4f4200acc68f52c069f753439ab4` |
+| E3 | `uconsole-r01-board`'s `files.sha256` (104 entries) | `044c5fffb6477030054bf227f9ed986eafa106991659e7ccf839f9f514b328e3` |
 | - | the vendor boot region (`vendor/boot-region.bin.xz` in this repository) | raw `2eb83d92e9fe14654dca7ae0ac3dd1d90a90c0d391ccf60e5b1ef877a100f44e` (33546240 B) |
 
 Two honest notes about that table:
@@ -87,7 +87,8 @@ scripts/make-image-in-container.sh [make-image.sh options]   # the build in the 
 
 Since 2026-11-28, `make-image.sh` fills p3 and p4 as staging directories and builds each of them
 with `mke2fs -d` (in user space: no loop device, no mount), with the filesystem UUIDs and hash
-seeds pinned in `parts/layout.sh`; p2 is built with `mkfs.fat --invariant`. Every timestamp is from
+seeds pinned in `parts/layout.sh`; p2 is built with `mkfs.fat --invariant` and its one file is
+copied in with `mcopy -m`, dated to the source date. Every timestamp is from
 `SOURCE_DATE_EPOCH` - unless set, the time of the last commit that changed `scripts/ parts/
 firmware/ vendor/`. `make-image-in-container.sh` runs it in the container image and on the day of
 the Arch Linux Archive that `parts/build-env` pins (the same pins as the kernel's), so `mke2fs`,
@@ -113,7 +114,7 @@ remain the loader's.
 
 | slot | start | sectors | type | notes |
 |---|---|---|---|---|
-| 2 | 69632 | 249856 | `0c` | FAT, label `UCONSOLE`, empty - the marker channel |
+| 2 | 69632 | 249856 | `0c` | FAT, label `R01_EFI`: `uconsole.txt` (the settings file, every setting commented out; board repository README) and the boot loader's marker files |
 | 3 | 319488 | 1001472 | `83`, bootable | `boot.scr`, `vmlinuz-<ver>`, `uconsole-r01.dtb` |
 | 4 | 1320960 | 7065600 | `83` | the kernel package's `/usr/lib/modules/<ver>` tree, the overlay, the units |
 
@@ -161,8 +162,9 @@ sections below about what a run proves still apply to this image.
 > The sections from here until "Writing a card" describe the testbed images of 2026-11-22/24, which
 > laid the kernel and the overlay on top of a rootfs tree captured off a lab card. They are kept as
 > the record of that work. Two of the things in them are no longer true of an image built today:
-> kmscon is not part of the image (the panel console is the kernel's), and the base is a
-> provisioned root filesystem tarball, not a capture.
+> kmscon ran on tty1 (today the kernel console does, and kmscon is installed but only runs with
+> `console=kmscon` in `uconsole.txt`), and the base is a provisioned root filesystem tarball, not a
+> capture.
 
 E3's base rootfs tarball has no published source yet, so the release build's `p4` has the kernel
 package and the overlay and nothing that can boot to a shell. `--testbed-base <dir>` is the way to
