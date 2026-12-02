@@ -6,10 +6,16 @@ recovery. This is the repo where a user can brick their card, and the one that b
 `.img`. Arch is the first image; images of other distributions get repositories of their own,
 named the same way. (Until 2026-11-28 this repository was `uconsole-r01-image`.)
 
-**Download:** The image this repository builds is published every night, from every repository's
-main branch, as the newest release of `uconsole-r01-rootfs-arch`:
-https://github.com/clothespin/uconsole-r01-rootfs-arch/releases/latest (`uconsole-r01-arch.img.xz`
-and `SHA256SUMS`). The install guide is in `uconsole-r01-docs` (`content/user/install.md`).
+**Download:** The image this repository builds is published by `uconsole-r01-rootfs-arch`
+(`uconsole-r01-arch.img.xz` and `SHA256SUMS`): every night, from every repository's main branch, as
+a *pre-release* (verified and booted in QEMU), and as a *release* once a nightly has passed the
+acceptance tests on a uConsole - the newest of those is
+https://github.com/clothespin/uconsole-r01-rootfs-arch/releases/latest. The install guide is in
+`uconsole-r01-docs` (`content/user/install.md`).
+
+**The kernel pin.** `scripts/pin-kernel.sh <package>` rewrites the kernel package's pin in
+`parts/inputs.sh` (version, pkgver, pkgrel and sha256, all read from the package) and the comment
+saying what was pinned and when. The nightly's rebase onto a new kernel release runs it.
 
 **The builder.** `scripts/make-image.sh` assembles the image (a 4096 MiB sparse `.img`) from three
 inputs, each pinned to a sha256 (`parts/inputs.sh`). `scripts/verify-image.sh` re-reads the built file and prints one PASS/FAIL/SKIP line
