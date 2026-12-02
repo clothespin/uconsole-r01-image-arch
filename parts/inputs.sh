@@ -43,14 +43,19 @@ INPUT_BOOTLOADER_SHA256=2eb83d92e9fe14654dca7ae0ac3dd1d90a90c0d391ccf60e5b1ef877
 # The hash of the committed .xz file, printed as provenance when that file is used.
 INPUT_BOOTLOADER_XZ_SHA256=d88b75a9201fb2582d4b5b5a6e31522847f98e4b4ec32770444bce474e10d87a
 
-# Where each input is expected to be found when the caller names no path. These are lab paths, not
-# repository content: nothing in this repo resolves them at build time if they are absent — the
-# build fails with the path and the expected hash instead.
+# Where each input is expected to be found when the caller names no path: in the sibling checkouts
+# of the other repositories, beside this one ($UC_R01_PROJECTS, default the directory that holds this
+# repository - not a fixed path under $HOME, which broke when the checkouts moved on 2026-12-02).
+# Nothing in this repo resolves them at build time if they are absent — the build fails with the
+# path and the expected hash instead.
+input_projects() {
+	printf '%s' "${UC_R01_PROJECTS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+}
 input_default_kernel_pkg() {
-	printf '%s' "${UC_R01_KERNEL_PKG:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-kernel-arch/packaging/linux-uconsole-r01-${INPUT_KERNEL_PKGVER}-${INPUT_KERNEL_PKGREL:-1}-riscv64.pkg.tar.zst}"
+	printf '%s' "${UC_R01_KERNEL_PKG:-$(input_projects)/uconsole-r01-kernel-arch/packaging/linux-uconsole-r01-${INPUT_KERNEL_PKGVER}-${INPUT_KERNEL_PKGREL:-1}-riscv64.pkg.tar.zst}"
 }
 input_default_overlay_repo() {
-	printf '%s' "${UC_R01_OVERLAY_REPO:-${UC_R01_PROJECTS:-$HOME/projects}/uconsole-r01-board}"
+	printf '%s' "${UC_R01_OVERLAY_REPO:-$(input_projects)/uconsole-r01-board}"
 }
 input_default_bootloader() {
 	printf '%s' "${UC_R01_BOOTLOADER:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/vendor/boot-region.bin.xz}"

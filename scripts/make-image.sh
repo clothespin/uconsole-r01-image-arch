@@ -714,7 +714,7 @@ manifest_file=$out/$(basename "$img" .img).build-manifest.txt
 # The manifest is published beside the image. It names each input by repository and file, not
 # by where the build host keeps it: an absolute path there is the builder's home directory.
 mf_path() {
-	local p=$1 root=${UC_R01_PROJECTS:-$HOME/projects}
+	local p=$1 root=${UC_R01_PROJECTS:-$(dirname "$repo")}
 	case "$p" in
 		"$root"/*) printf '%s' "${p#"$root"/}" ;;
 		*) printf '%s' "$(basename -- "$p")" ;;

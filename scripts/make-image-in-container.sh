@@ -6,7 +6,7 @@
 #
 # make-image.sh builds p3 and p4 with mke2fs -d from staged trees, so it needs root (to own the
 # staged files) but no loop device and no mount: the container is an ordinary one, not
-# --privileged.  The projects directory ($UC_R01_PROJECTS, default $HOME/projects) is mounted at
+# --privileged.  The projects directory ($UC_R01_PROJECTS, default the one holding this repository) is mounted at
 # its own path, so make-image.sh's defaults and every path given resolve inside exactly as outside;
 # an absolute path argument outside it is mounted at its own path too.  The outputs are handed back
 # to the caller's uid.
@@ -18,7 +18,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 die() { echo "make-image-in-container: $*" >&2; exit 1; }
 # shellcheck source=../parts/build-env
 . "$repo/parts/build-env"
-root=$(cd "${UC_R01_PROJECTS:-$HOME/projects}" && pwd) || die "no projects directory"
+root=$(cd "${UC_R01_PROJECTS:-$(dirname "$repo")}" && pwd) || die "no projects directory"
 case $repo in "$root"/*) ;; *) die "the Arch image repository ($repo) must be under the projects directory ($root)" ;; esac
 command -v docker >/dev/null || die "needs docker"
 
