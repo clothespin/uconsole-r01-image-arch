@@ -176,6 +176,9 @@ def main():
             acls = run("python3 -c \"import os; print(' '.join(sorted(os.listxattr('/var/log/journal'))) or 'none')\"")
             row("PASS" if "system.posix_acl_access" in acls and "system.posix_acl_default" in acls else "FAIL",
                 "journal-acls-at-boot", f"/var/log/journal after boot: {acls}")
+            # pacman's download sandbox needs Landlock (nightly-20261202: `pacman -Sy` failed on the board).
+            lsm = run("cat /sys/kernel/security/lsm")
+            row("PASS" if "landlock" in lsm.split(",") else "FAIL", "landlock-active", f"/sys/kernel/security/lsm: {lsm}")
             # The screen's login, as uconsole.txt asks (the board's uconsole-console-generator).
             want = "kmsconvt@tty1" if settings.get("console") == "kmscon" else "getty@tty1"
             owners = run("for u in getty@tty1 kmsconvt@tty1; do printf '%s=%s ' $u $(systemctl is-active $u.service); done").strip()
@@ -193,6 +196,9 @@ def main():
                 dri = run("for p in $(pidof kmscon); do ls -l /proc/$p/fd 2>/dev/null; done | grep -c ' -> /dev/dri/' || true")
                 row("PASS" if dri.isdigit() and int(dri) > 0 else "FAIL", "kmscon-on-display",
                     f"kmscon holds {dri} open file(s) on /dev/dri (the virtio-gpu display)")
+                # Without its font libraries kmscon falls back to unifont and says so only in this line.
+                eng = run("journalctl -b -u kmsconvt@tty1 -o cat --no-pager | grep -o 'font engine \\[[a-z0-9]*\\]' | tail -1")
+                row("PASS" if eng == "font engine [freetype]" else "FAIL", "kmscon-font-engine", eng or "kmscon logged no font engine")
             if settings.get("console") == "kmscon":
                 row("INFO", "kmscon", run("systemctl status --no-pager -n 4 kmsconvt@tty1.service 2>&1 | tail -6 | cut -c1-140 | tr '\\n' ';'"))
             row("INFO", "time-to-here", f"{time.time() - t0:.0f} s since power-on")

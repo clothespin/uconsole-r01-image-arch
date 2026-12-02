@@ -478,7 +478,18 @@ if [ "$has_base" = 1 ]; then
 	done
 	font=$(find "$p4/usr/share/fonts" -name 'CommitMonoNerdFontMono-Regular.*' -print -quit 2>/dev/null)
 	[ -n "$font" ] || miss="$miss CommitMonoNerdFontMono-Regular"
-	if [ -z "$miss" ]; then row PASS console-kmscon-option "kmscon, kmsconvt@.service, /etc/kmscon/kmscon.conf, ${font##*/} and mtype present (console=kmscon works offline)"
+	# kmscon.conf asks for the freetype engine, whose module needs libraries the kmscon package only
+	# lists as optional: without them kmscon fell back to its built-in unifont, silently
+	# (nightly-20261202 on the board).  Every library the module names must be in the image.
+	ft=$p4/usr/lib/kmscon/mod-freetype.so
+	if [ ! -f "$ft" ]; then miss="$miss usr/lib/kmscon/mod-freetype.so"
+	elif ! command -v readelf >/dev/null; then miss="$miss readelf(on this host, to read mod-freetype.so)"
+	else
+		for lib in $(readelf -d "$ft" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
+			[ -e "$p4/usr/lib/$lib" ] || miss="$miss $lib(mod-freetype.so)"
+		done
+	fi
+	if [ -z "$miss" ]; then row PASS console-kmscon-option "kmscon, kmsconvt@.service, /etc/kmscon/kmscon.conf, ${font##*/}, every library mod-freetype.so needs and mtype present (console=kmscon works offline)"
 	else row FAIL console-kmscon-option "missing:$miss"; fi
 else
 	row SKIP console-kmscon-option "no base rootfs in p4"
@@ -487,6 +498,13 @@ fi
 auto=$($SUDO grep -rl -i -e '--autologin' "$p4/etc/systemd/system" 2>/dev/null | sed "s|^$p4||" | tr '\n' ' ')
 if [ -z "$auto" ]; then row PASS no-autologin "no unit in /etc/systemd/system logs anybody in automatically"
 else row FAIL no-autologin "autologin configured in: $auto"; fi
+
+# pacman downloads in a Landlock sandbox: a kernel without Landlock makes every `pacman -Sy` on the
+# device fail (nightly-20261202 on the board).  The kernel package's config says whether it has it.
+kconf=$p4/usr/lib/modules/$INPUT_KERNEL_VERSION/config
+if [ ! -f "$kconf" ]; then row FAIL kernel-landlock "no $INPUT_KERNEL_VERSION config in p4"
+elif grep -qx 'CONFIG_SECURITY_LANDLOCK=y' "$kconf"; then row PASS kernel-landlock "CONFIG_SECURITY_LANDLOCK=y: pacman's download sandbox works"
+else row FAIL kernel-landlock "the kernel has no Landlock: pacman -Sy fails on the device"; fi
 
 # --- 11. baked kernel version -------------------------------------------------------------------
 if [ -f "$p4/usr/lib/uconsole-r01/kernel-version" ]; then
