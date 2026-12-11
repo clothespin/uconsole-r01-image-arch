@@ -130,7 +130,8 @@ The rules for the boot script (all asserted by `verify-image.sh`):
 - **No `extlinux.conf`, no `uEnv.txt`, no `grub.cfg`, no `.dtb` soup on p3:** the rule is
   `parts/layout.sh`'s `layout_p3_unexpected()` and `tests/p3-stray-test.sh` proves it names a stray.
 
-First boot state: `uconsole-grow-rootfs.service` enabled in `sysinit.target.wants` (it must run
+First boot state: `uconsole-grow-rootfs.service` enabled in `sysinit.target.wants` (it grows p4 to
+the card at the first boot, unless `/etc/uconsole-r01/no-grow-rootfs` exists, and must run
 before switch-root), `uconsole-firstboot.service` enabled in `multi-user.target.wants`,
 `ssh-host-keys.service` in both `multi-user.target.wants` and `sshd.service.requires`; the thirteen
 4G/GNSS/battery/selftest units are installed but **off** (there is no enablement symlink anywhere -
@@ -330,8 +331,9 @@ What that does **not** prove and what nobody should read into it:
 
 - **On the board.** Images built by this repository from a provisioned root filesystem booted on the
   lab board from a fresh card on 2026-11-28 and passed the lab's acceptance tests, once with a
-  build-host kernel and once with CI's. Not yet tried: the opt-in grow step since it was hardened,
-  and logging in on the panel of such a card (both runs were driven over the USB cable).
+  build-host kernel and once with CI's. Not yet tried: the hardened grow step on hardware (2026-12-11:
+  `tests/qemu-boot.py --grow-extra-mb` covers it in QEMU on a disk larger than the image), and
+  logging in on the panel of such a card (both runs were driven over the USB cable).
 - **CI.** `lint` and `tests` (units, the p3 rule, the card writer on loop devices) run on every
   push. The whole chain - the kernel package, the Arch root filesystem, the card image,
   `verify-image.sh` and a boot in QEMU - runs every night in `uconsole-r01-rootfs-arch`, whose

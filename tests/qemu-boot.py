@@ -3,6 +3,7 @@
 
     tests/qemu-boot.py IMAGE --kernel-pkg PKG [--login USER:PASSWORD --new-password P]
                        [--timeout SECONDS] [--log FILE] [--set NAME=VALUE ...] [--display]
+                       [--grow-extra-mb MB]
 
 What this is: the image's own kernel (taken from the pinned package, the same file p3 carries) and
 the image's own root filesystem, started on an emulated machine with a virtio disk and a serial
@@ -17,7 +18,10 @@ The image is opened with -snapshot: nothing this boot does is written to the fil
 NAME=VALUE lines to uconsole.txt on p2 of a sparse copy of the image (mtools; the original is not
 touched), as a user would with the card in a reader - `--set console=kmscon` boots the kmscon
 option. --display gives the machine a virtio-gpu, the display kmscon needs; without one there is
-only the serial console. With --login, the row `tty1-owner` checks that the screen's login is the
+only the serial console. With --grow-extra-mb the disk is a sparse copy of the image plus that
+many MiB of empty space - a card larger than the image, which is what a card in a reader is - and
+three more rows check that uconsole-grow-rootfs grew p4 and its filesystem to fill it and left
+/root/.rootfs-grown. With --login, the row `tty1-owner` checks that the screen's login is the
 one uconsole.txt asks for: kmsconvt@tty1 for console=kmscon, getty@tty1 otherwise.  kmscon runs
 with no display too (measured 2026-12-02: active, a login under it, nothing drawn), so the display
 decides only whether kmscon has something to draw on; with both, `kmscon-on-display` checks that
@@ -50,6 +54,9 @@ def main():
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                     help="add a line to uconsole.txt on p2 (of a copy of the image)")
     ap.add_argument("--display", action="store_true", help="add a virtio-gpu display")
+    ap.add_argument("--grow-extra-mb", type=int, default=0, metavar="MB",
+                    help="boot on a sparse copy of the image plus MB MiB of empty space, and check "
+                         "that the root partition and filesystem grew to fill the disk")
     a = ap.parse_args()
     for kv in a.set:
         if not re.fullmatch(r"[A-Za-z0-9_-]+=[^\n]*", kv):
@@ -74,11 +81,13 @@ def main():
     release = vm[0].split("/")[3]
 
     image = a.image
+    copies = []
     if a.set:
         # A sparse copy with the lines appended to p2's uconsole.txt; p2's offset from the image's
         # own partition table.
         image = os.path.join(work, "image.img")
         subprocess.run(["cp", "--sparse=always", a.image, image], check=True)
+        copies.append(image)
         table = json.loads(subprocess.run(["sfdisk", "-J", image], capture_output=True, text=True, check=True).stdout)
         p2 = [p for p in table["partitiontable"]["partitions"] if re.search(r"[^0-9]2$", p["node"])]
         if len(p2) != 1:
@@ -92,6 +101,18 @@ def main():
         subprocess.run(["mcopy", "-o", "-i", fat, txt, "::/uconsole.txt"], check=True, env=env)
         os.remove(txt)
         row("INFO", "uconsole-txt", "added to p2 of a copy: " + ", ".join(a.set))
+
+    if a.grow_extra_mb:
+        if a.grow_extra_mb <= 0:
+            sys.exit("qemu-boot: --grow-extra-mb must be positive")
+        # The image plus empty space: the guest sees a disk larger than the image, which is what a
+        # card in a reader is. -snapshot keeps every write off the file.
+        grown = os.path.join(work, "grow.img")
+        subprocess.run(["cp", "--sparse=always", image, grown], check=True)
+        subprocess.run(["truncate", "-s", f"+{a.grow_extra_mb}M", grown], check=True)
+        image = grown
+        copies.append(grown)
+        row("INFO", "grow-disk", f"the virtio disk is the image plus {a.grow_extra_mb} MiB (sparse); -snapshot writes nothing to it")
 
     cmdline = f"root=PARTUUID={a.partuuid} rootwait rw console=ttyS0 earlycon=sbi loglevel=4 net.ifnames=0"
     args = ["-M", "virt", "-m", "1024", "-smp", "1", "-nographic", "-no-reboot", "-snapshot",
@@ -158,6 +179,21 @@ def main():
             row("INFO", "kernel", run("uname -r") + " running; pacman knows " + (run("pacman -Q linux-uconsole-r01 2>&1") or "nothing"))
             root_src = run("findmnt -no SOURCE,FSTYPE,OPTIONS / | cut -c1-60")
             row("INFO", "root", root_src)
+            # The grow unit runs at every boot now (its condition only skips a disabled or grown
+            # card): report what it did, on every boot, not just the --grow-extra-mb ones.
+            grow_state = run("systemctl is-active uconsole-grow-rootfs.service; test -e /root/.rootfs-grown && echo marker-present || echo marker-absent; tail -1 /var/lib/uconsole-r01/grow-rootfs.log 2>/dev/null").replace("\n", "; ")
+            row("INFO", "grow-unit", grow_state or "the grow unit left no trace")
+            if a.grow_extra_mb:
+                gflag = run("test -e /root/.rootfs-grown && echo 1 || echo 0")
+                row("PASS" if gflag == "1" else "FAIL", "grow-flag",
+                    "the grow unit ran to completion on an oversized disk" if gflag == "1"
+                    else "no /root/.rootfs-grown: uconsole-grow-rootfs did not complete")
+                want_mb = os.path.getsize(a.image) // 1048576 + a.grow_extra_mb
+                gsz = run("df --output=size -m / | tail -1 | tr -d ' '")
+                gok = gsz.isdigit() and int(gsz) * 10 >= want_mb * 7
+                row("PASS" if gok else "FAIL", "grow-size",
+                    f"/ is {gsz} MiB on a {want_mb} MiB disk" + ("" if gok else f" (want at least {want_mb * 7 // 10} MiB)"))
+                row("INFO", "grow-log", (run("tail -2 /var/lib/uconsole-r01/grow-rootfs.log 2>/dev/null").replace("\n", "; ")) or "no grow log")
             keys = run("ls /etc/ssh/ssh_host_*_key.pub 2>/dev/null | wc -l")
             row("PASS" if keys.isdigit() and int(keys) > 0 else "FAIL", "host-keys-made-here", f"{keys} host public keys exist after the first boot (the image ships none)")
             mid = run("test -s /etc/machine-id && echo set || echo empty")
@@ -214,8 +250,8 @@ def main():
         if child.isalive():
             child.terminate(force=True)
         try:
-            if image != a.image:
-                os.remove(image)
+            for c in copies:
+                os.remove(c)
             os.remove(kernel); os.rmdir(work)
         except OSError:
             pass

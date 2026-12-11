@@ -1,15 +1,32 @@
 #!/bin/sh
-# Expand partition 4 to the end of the card/eMMC and grow ext4 into it. Runs once, gated by
-# /root/.rootfs-grown. The image ships a 4 GiB-wide p4 because it must flash to
-# any card ≥ 4 GiB; without this a 64 GB card would carry a 4 GiB root and the journals would die
-# of ENOSPC.
+# Expand partition 4 to the end of the card/eMMC and grow ext4 into it. The image ships a 4 GiB-wide
+# p4 because it must flash to any card ≥ 4 GiB; without this a 64 GB card would carry a 4 GiB root
+# and the journals would die of ENOSPC. Runs once per card, gated by /root/.rootfs-grown, and does
+# nothing when /etc/uconsole-r01/no-grow-rootfs exists (the unit's condition; a direct run honours
+# it too). Everything printed also goes to /var/lib/uconsole-r01/grow-rootfs.log: the journal holds
+# a unit's output only on the boot that ran it, and a card that did not grow needs its reason.
 #
 # Carried from the lab's image-assembly script, which the image contract names as the implementation
 # that exists today, so the image behaves the way the board has already been measured to behave.
-# It is not re-tested in this repo: it needs a booted card.
+# tests/qemu-boot.py --grow-extra-mb boots it on a disk larger than the image.
 set -e
-ROOT=$(findmnt -no SOURCE /) || exit 0
-case "$ROOT" in *p4) ;; *) echo "unexpected root $ROOT, doing nothing"; exit 0;; esac
+LOG=/var/lib/uconsole-r01/grow-rootfs.log
+mkdir -p /var/lib/uconsole-r01 2>/dev/null || true
+log() { echo "$@"; echo "$@" >>"$LOG" 2>/dev/null || true; }
+if [ -e /etc/uconsole-r01/no-grow-rootfs ]; then
+	log "no-grow-rootfs marker present, doing nothing"
+	exit 0
+fi
+ROOT=$(findmnt -no SOURCE /) || { log "cannot read the root mount, doing nothing"; exit 0; }
+# The root must be partition 4 of its disk - the layout's root - whatever the controller calls it:
+# mmcblk0p4 on the card, vda4 on virtio, nvme0n1p4 on NVMe.  Matching the name's suffix is what
+# skipped the grow on every QEMU boot (2026-12-11, found by tests/qemu-boot.py --grow-extra-mb:
+# "unexpected root /dev/vda4, doing nothing" - "vda4" does not end in "p4").
+PART=$(printf '%s' "${ROOT##*/}" | sed 's/.*[^0-9]\([0-9]*\)$/\1/')
+if [ "$PART" != 4 ]; then
+	log "unexpected root $ROOT (partition '${PART:-none}', not 4), doing nothing"
+	exit 0
+fi
 DEV=$(lsblk -no PKNAME "$ROOT" | head -1)
 [ -n "$DEV" ] || exit 0
 D=/dev/$DEV
@@ -27,17 +44,27 @@ START=$(cat "/sys/class/block/$(basename "$REAL")/start" 2>/dev/null || echo "")
 TOTAL=$(blockdev --getsz "$D" 2>/dev/null || echo "")
 CUR=$(blockdev --getsz "$ROOT" 2>/dev/null || echo "")
 case "$START$TOTAL$CUR" in
-*[!0-9]*|'') echo "grow-rootfs: cannot read start/total/current size (start=$START total=$TOTAL cur=$CUR), doing nothing"; exit 0 ;;
+*[!0-9]*|'') log "grow-rootfs: cannot read start/total/current size (start=$START total=$TOTAL cur=$CUR), doing nothing"; exit 0 ;;
 esac
-[ "$START" -gt 0 ] || { echo "grow-rootfs: start sector is 0, doing nothing"; exit 0; }
+[ "$START" -gt 0 ] || { log "grow-rootfs: start sector is 0, doing nothing"; exit 0; }
 NEWSZ=$(( TOTAL - START - 2048 ))
 # Only ever grow, never rewrite an equal or smaller entry.
 if [ "$NEWSZ" -le $(( CUR + 2048 )) ]; then
-	echo "already full size ($CUR sectors)"
+	log "already full size ($CUR sectors)"
+	# The partition may have been grown by an earlier run whose resize2fs failed
+	# (2026-12-11: a corrupt filesystem made the kernel refuse the online resize,
+	# and the table was already rewritten).  Grow the filesystem into the
+	# partition now, and only claim completion when it fills it.  On a disk the
+	# size of the image this is a no-op that exits 0 (measured 2026-12-11:
+	# "The filesystem is already ... Nothing to do!").
+	if ! resize2fs "$ROOT" 2>>"$LOG"; then
+		log "grow-rootfs: FAILED at resize2fs (its stderr is in $LOG); the partition is full size, the filesystem is not"
+		exit 1
+	fi
 	touch /root/.rootfs-grown
 	exit 0
 fi
-echo "growing $ROOT: $CUR -> $NEWSZ sectors on $D"
+log "growing $ROOT: $CUR -> $NEWSZ sectors on $D"
 # util-linux sfdisk has no --part-size either (measured 2026-11-23: "sfdisk: unrecognized
 # option '--part-size'").  Write the entry explicitly with an absolute start so that a
 # grown partition can never move, which would destroy the filesystem.
@@ -49,10 +76,13 @@ sleep 1
 # Prove the table still has the three partitions we boot from.  If it does not,
 # say so loudly: a silent table rewrite is what left a card unbootable.
 if ! sfdisk -d "$D" 2>/dev/null | grep -q ', type=83' || [ "$(sfdisk -d "$D" 2>/dev/null | grep -c '^/dev')" -lt 3 ]; then
-	echo "grow-rootfs: FAILED - partition table no longer has the expected entries:" >&2
-	sfdisk -d "$D" >&2 || true
+	log "grow-rootfs: FAILED - partition table no longer has the expected entries:"
+	sfdisk -d "$D" 2>&1 | tee -a "$LOG" >&2 || true
 	exit 1
 fi
-resize2fs "$ROOT"
+if ! resize2fs "$ROOT" 2>>"$LOG"; then
+	log "grow-rootfs: FAILED at resize2fs (its stderr is in $LOG); the partition table is grown, the filesystem is not - the next boot will try again"
+	exit 1
+fi
 touch /root/.rootfs-grown
-echo "root filesystem grown; this script will not run again"
+log "root filesystem grown; this script will not run again"

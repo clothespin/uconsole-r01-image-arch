@@ -5,6 +5,27 @@ section names the kernel package (E2) and rootfs tarball (E3) it was built from,
 
 ## Unreleased
 
+### Growing the root partition on first boot is the default again (2026-12-11)
+
+`uconsole-grow-rootfs.service` was opt-in between 2026-11-24 (abd4d33) and this change: it ran
+only when `/etc/uconsole-r01/grow-rootfs` existed, which no image ever shipped, so every image
+built in between left a 64 GB card with its 4 GiB root - seen on the promoted nightly-20261204
+(acceptance 2026-12-05: `grow-rootfs-size as-built`, and the grow log empty because the unit had
+never run). The condition is now inverted: growing happens at the first boot unless
+`/etc/uconsole-r01/no-grow-rootfs` explicitly disables it. The script keeps every guard the
+opt-in era added (validated reads, never shrink, a loud failure if the table loses a partition),
+writes what it prints to `/var/lib/uconsole-r01/grow-rootfs.log`, and is exercised by
+`tests/qemu-boot.py --grow-extra-mb`, which boots the image on a disk larger than itself and
+checks the root fills it. That test found a second defect the same day: the script picked
+"partition 4" by matching the root's name suffix (`*p4`, true for mmcblk0p4), so it skipped
+`/dev/vda4` on every QEMU boot; it now takes partition 4 of the root's disk whatever the
+controller calls it. A failed `resize2fs` now says so in the log, and the
+"already full size" branch grows the filesystem into an already-full
+partition instead of claiming completion - the corrupt test image below
+had shown a table grown with a filesystem that never grew. The lab
+acceptance script had passed the un-grown card as one of "two
+right answers"; it now fails a card that did not grow without the marker.
+
 ### uconsole.txt on p2, and the kmscon console as an option (2026-12-02)
 
 p2 is no longer empty: it carries `uconsole.txt`, the board repository's settings template, which

@@ -2,19 +2,20 @@
 # Before sysinit.target, because every later unit writes logs onto a filesystem that must already
 # be full size.
 #
-# OPT-IN, deliberately: growing rewrites the partition table, and the first version of this script
-# did that with an empty variable and left a card unbootable (2026-11-24).  A card that never grows
-# boots the way it was flashed, so this runs only when someone asks for it:
-#
-#     sudo touch /etc/uconsole-r01/grow-rootfs
-#     sudo systemctl start uconsole-grow-rootfs
-#
-# and after a successful run the flag below means it never happens again.
-Description=Grow the uConsole R-01 root partition to fill the card (opt-in)
+# Growing is the default: a card flashed from this image fills its card at the first boot. It was
+# opt-in between 2026-11-24 and 2026-12-11 (abd4d33), after the first version of the script had
+# rewritten the partition table of an already-grown card and left it unbootable; the script has
+# since been hardened (it validates every value it reads, never rewrites an entry that would not
+# get larger, and fails loudly if the table no longer holds its three partitions), while an image
+# that never grows leaves a 64 GB card with a 4 GiB root - the failure this unit exists to
+# prevent, and what every nightly built in that interval shipped. To keep a card from growing,
+# create /etc/uconsole-r01/no-grow-rootfs before the first boot (or mask the unit); after a
+# successful run /root/.rootfs-grown means it never runs again.
+Description=Grow the uConsole R-01 root partition to fill the card
 DefaultDependencies=no
 After=systemd-udev-trigger.service systemd-udevd.service
 Before=sysinit.target
-ConditionPathExists=/etc/uconsole-r01/grow-rootfs
+ConditionPathExists=!/etc/uconsole-r01/no-grow-rootfs
 ConditionPathExists=!/root/.rootfs-grown
 ConditionPathIsReadWrite=/
 
