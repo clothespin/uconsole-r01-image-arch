@@ -15,14 +15,14 @@
 # E2 — the kernel package, built and verified in uconsole-r01-kernel-arch. The package name
 # spells the version with dots (pkgver) and the module directory with a hyphen (`uname -r`); both
 # spellings are pinned so neither can drift on its own.
-INPUT_KERNEL_VERSION=7.3.10-r01.1
-INPUT_KERNEL_PKGVER=7.3.10.r01.1
+INPUT_KERNEL_VERSION=7.4.0-r01.1
+INPUT_KERNEL_PKGVER=7.4.r01.1
 INPUT_KERNEL_PKGREL=1
-# The package pinned is linux-uconsole-r01 7.3.10.r01.1-1, pinned on 2026-12-20 by
-# scripts/pin-kernel.sh: the package of uconsole-r01-kernel-arch 23111e75464e, built by the nightly of uconsole-r01-rootfs-arch (run 50625804223).
+# The package pinned is linux-uconsole-r01 7.4.r01.1-1, pinned on 2026-12-25 by
+# scripts/pin-kernel.sh: the package of uconsole-r01-kernel-arch 31432f23b618, built on the build host by ci/build.sh - the 7.4 rebase the nightly's automatic rebase could not complete (kernel-arch issue #6).
 # A pipeline that has just built the package itself names its hash in UC_R01_KERNEL_PKG_SHA256;
 # the build manifest records whichever hash was used.
-INPUT_KERNEL_PKG_SHA256=${UC_R01_KERNEL_PKG_SHA256:-158dff7075b4e31ebea8408c832f731f805f0fb6843f1ba6fcc6f357091c1fb5}
+INPUT_KERNEL_PKG_SHA256=${UC_R01_KERNEL_PKG_SHA256:-49af632b780f2798e077903240fce5ee83e0bd6cf00b190eb3f1eb6d36a8e6d3}
 
 # E3 — the board files (uconsole-r01-board: udev rules, units, helpers, firmware). What is pinned
 # is its shipped-file manifest: files.sha256 is what `apply-overlay.sh` verifies before writing,
